@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+web/node_modules/
+Production/
+
+# Secrets and local data: never commit these. The app keeps them in
+# ~/.config/seedream-web/, but a copy could end up in this folder.
+.env
+.env.*
+*.pem
+*.key
+config.json
+history.json
+history.json.bak
+jobs.json
+spend.jsonl
+presets.json
+*.corrupt-*

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>seedream</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-name">seedream</span>
+      <button class="model-btn" id="btn-model" title="Switch model">
+        <span id="model-label">Seedream 4.5</span>
+        <span class="chevron"></span>
+      </button>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="btn-theme" title="Switch theme" aria-label="Switch theme"></button>
+      <button class="icon-btn" id="btn-history" title="History and logs" aria-label="History"></button>
+      <button class="icon-btn" id="btn-share" title="Copy output folder path" aria-label="Copy output folder"></button>
+      <button class="icon-btn" id="btn-menu" title="Menu" aria-label="Menu"></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Generation mode">
+        <button class="mode-btn checked" data-mode="image" role="tab">Images</button>
+        <button class="mode-btn" data-mode="video" role="tab">Videos</button>
+      </div>
+
+      <div class="label-row">
+        <label class="section-label" for="prompt">Prompt</label>
+        <button class="link-btn" id="btn-prompts" type="button" aria-haspopup="menu">Saved &amp; recent</button>
+      </div>
+      <textarea id="prompt" class="prompt-input"></textarea>
+
+      <label class="section-label" id="ref-label">References</label>
+      <div id="refbox" class="refbox" tabindex="0">
+        <div id="ref-tiles" class="ref-tiles"></div>
+        <div id="ref-hint" class="ref-hint">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M12 16V8m0 0 4 4m-4-4-4 4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 19h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span id="ref-hint-text">Drop images here, or press Ctrl+V to paste</span>
+        </div>
+      </div>
+      <div class="ref-actions">
+        <button class="btn" id="btn-add-ref">Add image</button>
+        <button class="btn" id="btn-paste-ref">Paste</button>
+        <button class="btn" id="btn-clear-refs">Clear</button>
+        <span class="muted" id="ref-count">0 / 14 used</span>
+      </div>
+      <input type="file" id="ref-file-input" accept="image/*" multiple hidden>
+      <input type="file" id="upscale-file-input" accept="image/*" hidden>
+
+      <label class="section-label" id="ratio-label">Aspect ratio</label>
+      <div id="ratio-grid" class="ratio-grid"></div>
+
+      <label class="section-label" id="res-label">Resolution</label>
+      <div id="res-options" class="res-options"></div>
+
+      <div id="video-options" class="video-options" hidden>
+        <label class="section-label">Duration</label>
+        <div id="duration-grid" class="ratio-grid"></div>
+        <label class="toggle-row" for="video-audio">
+          <input type="checkbox" id="video-audio">
+          <span>Generate audio</span>
+        </label>
+      </div>
+
+      <div class="options-row">
+        <div class="option-box" id="count-box">
+          <label class="section-label" for="count">Count</label>
+          <input type="number" id="count" class="field" min="1" max="10" value="1">
+        </div>
+        <div class="option-box" id="seed-box">
+          <label class="section-label" for="seed">Seed</label>
+          <input type="number" id="seed" class="field" min="0" placeholder="random" value="0">
+        </div>
+      </div>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="status-row">
+        <span class="spinner" id="spinner" hidden></span>
+        <span class="muted" id="status">Ready</span>
+        <span class="spacer"></span>
+        <span class="muted estimate" id="estimate" title="Estimated from your recent runs with this model"></span>
+      </div>
+      <button class="btn-generate" id="btn-generate">
+        <span class="generate-icon" id="generate-icon" data-icon="sparkle"></span>
+        <span>Generate</span>
+      </button>
+    </aside>
+
+    <section class="gallery-area">
+      <div class="filter-bar">
+        <input type="search" id="filter-query" class="field filter-search" placeholder="Search prompts…" aria-label="Search prompts">
+        <select id="filter-model" class="field filter-model" aria-label="Filter by model">
+          <option value="">All models</option>
+        </select>
+        <button class="btn filter-fav" id="filter-fav" type="button" aria-pressed="false" title="Show favorites only"></button>
+        <span class="spacer"></span>
+        <button class="btn spend-btn" id="btn-spend" type="button" title="Spending"></button>
+      </div>
+      <div class="select-toolbar" id="select-toolbar" hidden>
+        <span class="muted" id="select-count">0 selected</span>
+        <span class="spacer"></span>
+        <button class="btn" id="btn-download-selected">Download</button>
+        <button class="btn" id="btn-copy-prompts">Copy prompts</button>
+        <button class="btn" id="btn-delete-selected">Delete</button>
+      </div>
+      <div class="gallery-grid" id="gallery"></div>
+      <div class="empty-state" id="empty-state">
+        <p>No generations yet.</p>
+        <p class="muted" id="empty-hint">Write a prompt and press Generate.</p>
+      </div>
+    </section>
+
+    <aside class="detail" id="detail" hidden>
+      <button class="icon-btn lightbox-close" id="d-close" title="Close"></button>
+      <div class="lightbox-card">
+        <div class="lightbox-image-wrap" id="d-image-wrap">
+          <img id="d-image" alt="Generated image">
+          <video id="d-video" controls loop playsinline hidden></video>
+        </div>
+        <div class="lightbox-panel">
+          <div class="detail-head">
+            <span class="detail-title" id="d-title">Seedream v4.5</span>
+            <span class="spacer"></span>
+            <button class="icon-btn" id="d-fav" title="Favorite"></button>
+            <button class="icon-btn" id="d-reuse" title="Reuse settings"></button>
+            <button class="icon-btn" id="d-copy" title="Copy image"></button>
+            <button class="icon-btn" id="d-download" title="Download"></button>
+            <button class="icon-btn" id="d-upscale" title="Upscale to 4K"></button>
+            <button class="icon-btn" id="d-delete" title="Delete"></button>
+          </div>
+          <div class="detail-scroll">
+            <div class="chips" id="d-chips"></div>
+            <div class="section-label">Prompt</div>
+            <div class="prompt-block" id="d-prompt"></div>
+            <div class="section-label">Input images</div>
+            <div class="ref-thumbs" id="d-refs"></div>
+            <div class="muted detail-time" id="d-time"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="settings-dialog" class="modal">
+    <form method="dialog" id="settings-form">
+      <h2 class="modal-title">Settings</h2>
+      <label class="section-label" for="set-out-dir">Output directory</label>
+      <input type="text" id="set-out-dir" class="field" spellcheck="false">
+      <label class="section-label" for="set-api-key">API key</label>
+      <div class="key-row">
+        <input type="password" id="set-api-key" class="field" spellcheck="false" autocomplete="off">
+        <label class="show-key"><input type="checkbox" id="set-show-key"> Show</label>
+      </div>
+      <span class="muted key-hint" id="set-key-hint"></span>
+      <label class="toggle-row" for="set-tone-match">
+        <input type="checkbox" id="set-tone-match">
+        <span>Match upscale tone and detail to source</span>
+      </label>
+      <span class="muted key-hint">Restores the source's brightness/color and matches its natural detail level, countering both darkening and over-sharpening.</span>
+      <div class="modal-actions">
+        <span class="spacer"></span>
+        <button class="btn" id="set-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary" id="set-save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ref-dialog" class="modal modal-image">
+    <img id="ref-dialog-img" alt="Reference image">
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button class="btn" id="ref-dialog-copy">Copy image</button>
+      <button class="btn btn-primary" id="ref-dialog-close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="spend-dialog" class="modal modal-wide">
+    <h2 class="modal-title">Spending</h2>
+    <div class="spend-totals" id="spend-totals"></div>
+    <table class="spend-table">
+      <thead><tr><th>Model</th><th>Runs</th><th>Cost</th></tr></thead>
+      <tbody id="spend-rows"></tbody>
+    </table>
+    <p class="muted key-hint">Costs are what OpenRouter reported for each run. Estimates average your last 20 runs with the same model and resolution.</p>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button class="btn btn-primary" id="spend-close" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="logs-dialog" class="modal modal-wide">
+    <h2 class="modal-title">Logs</h2>
+    <pre class="log-view" id="log-view"></pre>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button class="btn btn-primary" id="logs-close" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

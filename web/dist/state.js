@@ -1,0 +1,18 @@
+export const state = {
+    config: null,
+    mode: "image",
+    entries: [],
+    selected: new Set(),
+    refs: [],
+    logs: [],
+    failed: [],
+    pending: [],
+    pollTimer: null,
+    detailId: null,
+    themeMenu: null,
+    modelMenu: null,
+    failedDetail: null,
+    filters: { query: "", model: "", favoritesOnly: false },
+    stats: null,
+    presets: [],
+};

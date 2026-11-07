@@ -1,0 +1,16 @@
+{
+  "name": "seedream-web",
+  "version": "1.0.0",
+  "description": "Frontend for seedream-web.py",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "typescript": "^7.0.2"
+  },
+  "private": true
+}
