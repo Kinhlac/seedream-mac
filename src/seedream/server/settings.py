@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 
-from .. import core
 
 PROJECT_DIR = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -34,7 +33,6 @@ SPEND_PATH = os.path.join(CONFIG_DIR, "spend.jsonl")
 REFS_DIR = os.path.join(CONFIG_DIR, "refs")
 THUMBS_DIR = os.path.join(CONFIG_DIR, "thumbs")
 VIDEO_CACHE_PATH = os.path.join(CONFIG_DIR, "video_models.json")
-IMAGE_CACHE_PATH = os.path.join(CONFIG_DIR, "image_models.json")
 
 FFMPEG = shutil.which("ffmpeg")
 THUMB_MAX = 640
@@ -68,31 +66,9 @@ MAX_PRESETS = 200
 MAX_PRESET_NAME = 80
 
 CONFIG_KEYS = (
-    "api_key", "out_dir", "resolution", "aspect_ratio", "count", "seed",
-    "prompt", "theme", "model", "mode", "video_model", "video_duration",
-    "video_resolution", "video_aspect_ratio", "video_audio",
-    "upscale_tone_match",
+    "api_key", "out_dir", "seed", "prompt", "theme", "video_model",
+    "video_duration", "video_resolution", "video_aspect_ratio", "video_audio",
 )
-
-RATIO_BUTTONS = ("1:1", "16:9", "9:16", "4:3", "3:4", "21:9")
-
-MODELS = (
-    {"id": "bytedance-seed/seedream-4.5", "label": "Seedream 4.5"},
-    {"id": "bytedance-seed/seedream-5-0-pro", "label": "Seedream 5.0 Pro"},
-    {"id": "bytedance-seed/seedream-5-0-lite", "label": "Seedream 5.0 Lite"},
-    {"id": "bytedance-seed/seedream-5-0-flash", "label": "Seedream 5.0 Flash"},
-    {"id": "google/gemini-3-pro-image", "label": "Nano Banana Pro (Gemini 3 Pro)"},
-    {"id": "google/gemini-3.1-flash-image", "label": "Nano Banana 2 (Gemini 3.1 Flash)"},
-    {"id": "black-forest-labs/flux.2-max", "label": "FLUX.2 Max"},
-    {"id": "black-forest-labs/flux.2-pro", "label": "FLUX.2 Pro"},
-    {"id": "black-forest-labs/flux.2-flex", "label": "FLUX.2 Flex"},
-    {"id": "openai/gpt-image-2", "label": "GPT Image 2"},
-    {"id": "openai/gpt-image-1", "label": "GPT Image 1"},
-    {"id": "qwen/qwen-image-3-pro", "label": "Qwen Image 3 Pro"},
-    {"id": "qwen/qwen-image-3", "label": "Qwen Image 3"},
-    {"id": "x-ai/grok-imagine-image-2.0", "label": "Grok Imagine Image 2.0"},
-)
-DEFAULT_MODEL = MODELS[0]["id"]
 
 # Curated video models, best-first for illustrated / non-human subjects.
 # Capabilities (durations, resolutions, ratios, frame images) are fetched
@@ -111,7 +87,6 @@ VIDEO_MODELS = (
 )
 DEFAULT_VIDEO_MODEL = VIDEO_MODELS[0]["id"]
 
-IMAGE_MODELS_URL = "https://openrouter.ai/api/v1/images/models"
 VIDEO_API_URL = "https://openrouter.ai/api/v1/videos"
 VIDEO_MODELS_URL = "https://openrouter.ai/api/v1/videos/models"
 MODEL_CACHE_TTL = 3600
@@ -130,14 +105,6 @@ VIDEO_FALLBACK_CAPS = {
     "aspect_ratios": ["16:9", "9:16", "1:1"],
     "frame_images": ["first_frame"],
     "audio": True,
-    "seed": True,
-}
-
-IMAGE_FALLBACK_CAPS = {
-    "resolutions": ["1K", "2K", "4K"],
-    "aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "21:9"],
-    "max_count": 10,
-    "max_references": core.MAX_REFERENCES,
     "seed": True,
 }
 

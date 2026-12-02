@@ -1,7 +1,6 @@
-"""Background generation jobs: images, 4K upscales and videos.
+"""Background video generation jobs.
 
-Image jobs are one synchronous API call and live only in memory.  Video jobs
-are asynchronous at OpenRouter and can run for up to 45 minutes, so once a
+Video jobs are asynchronous at OpenRouter and can run for up to 45 minutes, so once a
 job is accepted its id and polling URL are written to JOBS_PATH.  A server
 restart resumes polling them instead of losing a video that is already paid
 for.  The API key is never persisted; it is re-read from settings on resume.
@@ -70,7 +69,7 @@ def cleanup_jobs():
                 JOBS.pop(job_id, None)
 
 
-def new_job(params, kind="image", label=None, job_id=None, created=None):
+def new_job(params, kind="video", label=None, job_id=None, created=None):
     cleanup_jobs()
     job = {
         "id": job_id or str(time.time_ns()),
@@ -98,7 +97,6 @@ def public_job(job):
         "status": job["status"],
         "created": job["created"],
         "can_stop": job["kind"] == "video" and job["status"] == "running",
-        "upscale": bool((job.get("params") or {}).get("upscale")),
     }
 
 
@@ -114,8 +112,6 @@ def stop_job(job_id):
         job = JOBS.get(job_id)
     if job is None:
         return "unknown job"
-    if job["kind"] != "video":
-        return "only video jobs can be stopped; image requests finish in one call"
     if job["status"] != "running":
         return "job is not running"
     job["log"].append("stop requested")
@@ -156,150 +152,6 @@ def _finish_with_errors(job, runner):
 
 def start(job, runner):
     threading.Thread(target=runner, args=(job,), daemon=True).start()
-
-
-# ---------------------------------------------------------------------------
-# Images and upscales
-# ---------------------------------------------------------------------------
-
-
-def run_job(job):
-    _finish_with_errors(job, _run_image_job)
-
-
-def _run_image_job(job):
-    p = job["params"]
-    refs = [ref.get("path") or ref["url"] for ref in p.get("references") or []]
-    references = core.load_references(refs)
-
-    payload = core.build_payload(
-        p["prompt"],
-        model=p.get("model") or core.MODEL,
-        resolution=p.get("resolution"),
-        aspect_ratio=p.get("aspect_ratio"),
-        count=p.get("n"),
-        seed=p.get("seed"),
-        references=references,
-    )
-
-    if references:
-        job["log"].append(f"using {len(references)} reference image(s)")
-        _log_reference_savings(job, p["references"])
-    if p.get("upscale"):
-        size = p.get("source_size")
-        size_label = f" ({size[0]}x{size[1]})" if size else ""
-        origin = (
-            f"image #{p['upscaled_from']}"
-            if p.get("upscaled_from") is not None
-            else "uploaded image"
-        )
-        job["log"].append(f"upscaling {origin}{size_label} to 4K ...")
-    started = time.time()
-    job["log"].append(f"POST {core.API_URL} (model={payload['model']}) ...")
-    result = core.request_images(payload, p["api_key"])
-
-    images = result.get("data") or []
-    usage = result.get("usage") or {}
-    cost = as_float(usage.get("cost"))
-    # Billed from here on, so record it even if saving the images then fails.
-    record_job(
-        [
-            {
-                "kind": "image",
-                "job": job["id"],
-                "model": payload["model"],
-                "resolution": p.get("resolution"),
-                "upscale": bool(p.get("upscale")),
-            }
-        ]
-        * max(1, len(images)),
-        cost,
-    )
-    saved = core.save_images(images, p["out_dir"])
-    for path, _media in saved:
-        job["log"].append(f"saved: {path}")
-
-    tone_stats = None
-    if p.get("upscale") and p.get("tone_match", True) and saved:
-        source_path = (p.get("references") or [{}])[0].get("path")
-        if source_path:
-            job["log"].append("matching color/brightness to the source ...")
-            tone_stats = core.match_image_tone(source_path, saved[0][0])
-            if tone_stats:
-                job["log"].append(
-                    "tone/detail matched: brightness/color preserved, "
-                    f"contrast scale {tone_stats['scale']}, "
-                    f"detail gain {tone_stats.get('detail_gain', 1.0)}"
-                )
-            else:
-                job["log"].append("tone/detail match unavailable; keeping model output")
-
-    if cost:
-        job["log"].append(f"cost: ${cost:.4f}")
-    elapsed = time.time() - started
-    job["log"].append(f"done in {elapsed:.1f}s")
-
-    meta = {
-        "aspect_ratio": p.get("aspect_ratio"),
-        "resolution": p.get("resolution"),
-        "seed": p.get("seed"),
-        "refs": [public_ref(ref) for ref in p.get("references") or []],
-        "cost": cost,
-        "elapsed": elapsed,
-        "model": payload["model"],
-    }
-    if p.get("upscale"):
-        meta["upscale"] = True
-        meta["upscaled_from"] = p.get("upscaled_from")
-        meta["source_size"] = p.get("source_size")
-        meta["tone_match"] = bool(tone_stats)
-        meta["tone_stats"] = tone_stats
-        meta["upscale_prompt_version"] = core.UPSCALE_PROMPT_VERSION
-        output_size = core.image_dimensions(saved[0][0]) if saved else None
-        meta["output_size"] = list(output_size) if output_size else None
-        if output_size:
-            job["log"].append(f"output: {output_size[0]}x{output_size[1]}")
-        source_size = p.get("source_size")
-        if source_size and output_size:
-            if output_size[0] * output_size[1] <= source_size[0] * source_size[1]:
-                job["log"].append(
-                    "note: output is not larger than the source "
-                    "(the source is already 4K-class)"
-                )
-
-    # The API reports one cost per request; store it per image so totals
-    # are not multiplied by n.
-    per_image = cost / len(saved) if saved else 0.0
-    entries = [
-        {
-            "kind": "image",
-            "job": job["id"],
-            "path": path,
-            "media": media,
-            "prompt": p["prompt"],
-            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "aspect_ratio": meta["aspect_ratio"],
-            "resolution": meta["resolution"],
-            "seed": meta["seed"],
-            "refs": meta["refs"],
-            "cost": per_image,
-            "elapsed": meta["elapsed"],
-            "model": meta["model"],
-        }
-        for path, media in saved
-    ]
-    if p.get("upscale"):
-        for entry in entries:
-            entry["upscale"] = True
-            entry["upscaled_from"] = p.get("upscaled_from")
-            entry["source_size"] = p.get("source_size")
-            entry["output_size"] = meta.get("output_size")
-            entry["tone_match"] = bool(tone_stats)
-            entry["upscale_prompt_version"] = core.UPSCALE_PROMPT_VERSION
-    job["images"] = append_history(entries)
-    job["meta"] = meta
-    job["status"] = "done"
-    prewarm_thumbnails(job["images"])
 
 
 def _log_reference_savings(job, references):

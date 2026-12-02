@@ -46,6 +46,22 @@ def _tmp_path(path):
     return f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
 
 
+def replace_with_retry(src, dst):
+    """os.replace, retried briefly on Windows.
+
+    Windows refuses to replace a file that another handle (a reader thread,
+    antivirus, the search indexer) has open for a moment; POSIX never does.
+    """
+    for attempt in range(10):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 9:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
 def _replace_atomic(path, write, mode):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = _tmp_path(path)
@@ -53,7 +69,7 @@ def _replace_atomic(path, write, mode):
         write(tmp)
         if mode is not None:
             os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except Exception:
         try:
             os.unlink(tmp)

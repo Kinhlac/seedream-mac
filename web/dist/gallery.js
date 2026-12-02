@@ -1,8 +1,7 @@
-import { modelLabel, videoModelLabel } from "./controls.js";
+import { videoModelLabel } from "./controls.js";
 import { closeDetail, showDetail, showFailedDetail } from "./detail.js";
 import { $, api, el, sendJson, setStatus } from "./dom.js";
 import { icon } from "./icons.js";
-import { upscaleImage } from "./jobs.js";
 import { reuseEntry } from "./reuse.js";
 import { state } from "./state.js";
 export function fmtMeta(entry) {
@@ -22,9 +21,9 @@ export async function loadHistory() {
     const history = await api("/api/history");
     state.entries = history.slice().reverse();
 }
+/** Only videos are shown; images left in an older history stay hidden. */
 function modeEntries() {
-    const video = state.mode === "video";
-    return state.entries.filter((entry) => isVideoEntry(entry) === video);
+    return state.entries.filter((entry) => isVideoEntry(entry));
 }
 export function filtersActive() {
     const { query, model, favoritesOnly } = state.filters;
@@ -50,7 +49,7 @@ export function visibleEntries() {
 export function renderFilters() {
     const select = el("filter-model");
     const models = Array.from(new Set(modeEntries().map((entry) => entry.model).filter((id) => !!id)));
-    const key = `${state.mode}|${models.join(",")}`;
+    const key = models.join(",");
     if (select.dataset.key !== key) {
         select.dataset.key = key;
         select.innerHTML = "";
@@ -61,7 +60,7 @@ export function renderFilters() {
         for (const id of models) {
             const option = document.createElement("option");
             option.value = id;
-            option.textContent = state.mode === "video" ? videoModelLabel(id) : modelLabel(id);
+            option.textContent = videoModelLabel(id);
             select.appendChild(option);
         }
     }
@@ -97,8 +96,8 @@ export async function toggleFavorite(id) {
 export function renderGallery() {
     const grid = el("gallery");
     grid.innerHTML = "";
-    const pending = state.pending.filter((item) => item.kind === state.mode);
-    const failed = state.failed.filter((item) => item.kind === state.mode);
+    const pending = state.pending;
+    const failed = state.failed;
     const entries = visibleEntries();
     for (const item of pending) {
         grid.appendChild(item.placeholder);
@@ -116,8 +115,8 @@ export function renderGallery() {
     const emptyTitle = $("#empty-state p");
     if (emptyTitle) {
         emptyTitle.textContent = filtered
-            ? `No ${state.mode} generations match these filters.`
-            : `No ${state.mode} generations yet.`;
+            ? "No videos match these filters."
+            : "No videos yet.";
     }
     el("empty-hint").textContent = filtered
         ? "Clear the search, model or favorites filter to see everything."
@@ -143,11 +142,7 @@ export function isVideoEntry(entry) {
     return false;
 }
 export function entryLabel(entry) {
-    if (entry.upscale)
-        return "Upscaled 4K";
-    if (isVideoEntry(entry))
-        return entry.model ? videoModelLabel(entry.model) : "Video";
-    return entry.model ? modelLabel(entry.model) : "Seedream v4.5";
+    return entry.model ? videoModelLabel(entry.model) : "Video";
 }
 export function buildCard(entry) {
     const card = document.createElement("div");
@@ -213,16 +208,10 @@ export function buildCard(entry) {
     const pill = document.createElement("div");
     pill.className = "overlay-pill card-overlay";
     const pillButtons = [
-        pillBtn("copy", "Copy image", () => void copyImage(entry.id)),
         pillBtn("download", "Download", () => download(entry.id)),
         pillBtn("prompt", "Copy prompt", () => void copyPrompt(entry)),
     ];
-    if (!isVideoEntry(entry) && !entry.upscale) {
-        pillButtons.push(pillBtn("upscale", "Upscale to 4K", () => void upscaleImage(entry.id)));
-    }
-    if (!entry.upscale) {
-        pillButtons.push(pillBtn("reuse", "Reuse settings", () => reuseEntry(entry.id)));
-    }
+    pillButtons.push(pillBtn("reuse", "Reuse settings", () => reuseEntry(entry.id)));
     const star = pillBtn(entry.favorite ? "starFilled" : "star", entry.favorite ? "Remove from favorites" : "Add to favorites", () => void toggleFavorite(entry.id));
     star.classList.toggle("is-on", !!entry.favorite);
     pillButtons.unshift(star);
@@ -317,17 +306,6 @@ export function renderToolbar() {
     const hasSelection = state.selected.size > 0;
     toolbar.hidden = !hasSelection;
     el("select-count").textContent = `${state.selected.size} selected`;
-}
-export async function copyImage(id) {
-    try {
-        const res = await fetch(`/api/files/h/${id}`);
-        const blob = await res.blob();
-        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-        setStatus("Image copied");
-    }
-    catch {
-        download(id);
-    }
 }
 export function download(id) {
     const anchor = document.createElement("a");

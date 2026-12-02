@@ -180,40 +180,6 @@ def store_reference(ref):
     raise ValueError("reference must be a data URL, a stored /api/refs URL or an http(s) URL")
 
 
-def store_upscale_source(url, name=""):
-    """Store an uploaded upscale source at full resolution (no downscaling)."""
-    raw, media = decode_data_url(url)
-    if media == "image/jpg":
-        media = "image/jpeg"
-    if media not in ("image/png", "image/jpeg", "image/webp"):
-        raise ValueError(f"unsupported upscale source type: {media}")
-    try:
-        from PIL import Image, ImageOps
-
-        with Image.open(io.BytesIO(raw)) as image:
-            image.load()
-            image = ImageOps.exif_transpose(image)
-            size = list(image.size)
-    except Exception as error:
-        raise ValueError(f"not a valid image: {error}") from error
-
-    ext = core.EXT_BY_MEDIA.get(media, "png")
-    digest = hashlib.sha256(raw).hexdigest()[:32]
-    filename = f"{digest}.{ext}"
-    path = os.path.join(settings.REFS_DIR, filename)
-    with REFS_LOCK:
-        if not os.path.exists(path):
-            write_bytes_atomic(path, raw, mode=0o644)
-    return {
-        "url": f"/api/refs/{filename}",
-        "name": os.path.basename(str(name or "").strip()) or "upload",
-        "path": path,
-        "bytes": len(raw),
-        "source_bytes": len(raw),
-        "size": size,
-    }
-
-
 def public_ref(ref):
     """Strip server-side fields before exposing a reference to the browser."""
     return {"url": ref.get("url", ""), "name": ref.get("name", "")}

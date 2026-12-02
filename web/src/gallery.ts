@@ -1,9 +1,8 @@
-import { modelLabel, videoModelLabel } from "./controls.js";
+import { videoModelLabel } from "./controls.js";
 import { closeDetail, showDetail, showFailedDetail } from "./detail.js";
 import { $, api, el, sendJson, setStatus } from "./dom.js";
 import type { IconName } from "./icons.js";
 import { icon } from "./icons.js";
-import { upscaleImage } from "./jobs.js";
 import { reuseEntry } from "./reuse.js";
 import { state } from "./state.js";
 import type { FailedCard, HistoryEntry, Meta } from "./types.js";
@@ -27,9 +26,9 @@ export async function loadHistory(): Promise<void> {
   state.entries = history.slice().reverse();
 }
 
+/** Only videos are shown; images left in an older history stay hidden. */
 function modeEntries(): HistoryEntry[] {
-  const video = state.mode === "video";
-  return state.entries.filter((entry) => isVideoEntry(entry) === video);
+  return state.entries.filter((entry) => isVideoEntry(entry));
 }
 
 export function filtersActive(): boolean {
@@ -57,7 +56,7 @@ export function renderFilters(): void {
   const models = Array.from(
     new Set(modeEntries().map((entry) => entry.model).filter((id): id is string => !!id)),
   );
-  const key = `${state.mode}|${models.join(",")}`;
+  const key = models.join(",");
   if (select.dataset.key !== key) {
     select.dataset.key = key;
     select.innerHTML = "";
@@ -68,7 +67,7 @@ export function renderFilters(): void {
     for (const id of models) {
       const option = document.createElement("option");
       option.value = id;
-      option.textContent = state.mode === "video" ? videoModelLabel(id) : modelLabel(id);
+      option.textContent = videoModelLabel(id);
       select.appendChild(option);
     }
   }
@@ -107,8 +106,8 @@ export async function toggleFavorite(id: number): Promise<void> {
 export function renderGallery(): void {
   const grid = el<HTMLDivElement>("gallery");
   grid.innerHTML = "";
-  const pending = state.pending.filter((item) => item.kind === state.mode);
-  const failed = state.failed.filter((item) => item.kind === state.mode);
+  const pending = state.pending;
+  const failed = state.failed;
   const entries = visibleEntries();
   for (const item of pending) {
     grid.appendChild(item.placeholder);
@@ -126,8 +125,8 @@ export function renderGallery(): void {
   const emptyTitle = $<HTMLParagraphElement>("#empty-state p");
   if (emptyTitle) {
     emptyTitle.textContent = filtered
-      ? `No ${state.mode} generations match these filters.`
-      : `No ${state.mode} generations yet.`;
+      ? "No videos match these filters."
+      : "No videos yet.";
   }
   el<HTMLParagraphElement>("empty-hint").textContent = filtered
     ? "Clear the search, model or favorites filter to see everything."
@@ -151,9 +150,7 @@ export function isVideoEntry(entry: HistoryEntry | Meta): boolean {
 }
 
 export function entryLabel(entry: HistoryEntry): string {
-  if (entry.upscale) return "Upscaled 4K";
-  if (isVideoEntry(entry)) return entry.model ? videoModelLabel(entry.model) : "Video";
-  return entry.model ? modelLabel(entry.model) : "Seedream v4.5";
+  return entry.model ? videoModelLabel(entry.model) : "Video";
 }
 
 export function buildCard(entry: HistoryEntry): HTMLElement {
@@ -221,18 +218,10 @@ export function buildCard(entry: HistoryEntry): HTMLElement {
   const pill = document.createElement("div");
   pill.className = "overlay-pill card-overlay";
   const pillButtons = [
-    pillBtn("copy", "Copy image", () => void copyImage(entry.id)),
     pillBtn("download", "Download", () => download(entry.id)),
     pillBtn("prompt", "Copy prompt", () => void copyPrompt(entry)),
   ];
-  if (!isVideoEntry(entry) && !entry.upscale) {
-    pillButtons.push(
-      pillBtn("upscale", "Upscale to 4K", () => void upscaleImage(entry.id)),
-    );
-  }
-  if (!entry.upscale) {
-    pillButtons.push(pillBtn("reuse", "Reuse settings", () => reuseEntry(entry.id)));
-  }
+  pillButtons.push(pillBtn("reuse", "Reuse settings", () => reuseEntry(entry.id)));
   const star = pillBtn(
     entry.favorite ? "starFilled" : "star",
     entry.favorite ? "Remove from favorites" : "Add to favorites",
@@ -340,17 +329,6 @@ export function renderToolbar(): void {
   const hasSelection = state.selected.size > 0;
   toolbar.hidden = !hasSelection;
   el<HTMLSpanElement>("select-count").textContent = `${state.selected.size} selected`;
-}
-
-export async function copyImage(id: number): Promise<void> {
-  try {
-    const res = await fetch(`/api/files/h/${id}`);
-    const blob = await res.blob();
-    await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-    setStatus("Image copied");
-  } catch {
-    download(id);
-  }
 }
 
 export function download(id: number): void {

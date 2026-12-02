@@ -11,7 +11,6 @@ import type {
 
 export const state = {
   config: null as Config | null,
-  mode: "image" as "image" | "video",
   entries: [] as HistoryEntry[],
   selected: new Set<number>(),
   refs: [] as RefItem[],

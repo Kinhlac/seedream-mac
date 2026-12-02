@@ -1,6 +1,5 @@
 export const state = {
     config: null,
-    mode: "image",
     entries: [],
     selected: new Set(),
     refs: [],

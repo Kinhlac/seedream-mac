@@ -3,6 +3,14 @@
 import gzip
 import json
 import mimetypes
+
+# Python reads MIME types from the Windows registry, where installed software
+# often remaps these; pin the ones the app serves.
+for _type, _ext in (
+    ("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/jpeg", ".jpeg"),
+    ("image/webp", ".webp"), ("video/mp4", ".mp4"), ("video/webm", ".webm"),
+):
+    mimetypes.add_type(_type, _ext)
 import os
 import sys
 import threading
@@ -11,9 +19,8 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
-from .. import core
 from . import catalog, config, history, jobs, media, presets, settings, spend
-from .util import as_bool, as_int
+from .util import as_int
 
 STATIC_LOCK = threading.Lock()
 STATIC_CACHE = {}
@@ -362,38 +369,8 @@ class Handler(BaseHTTPRequestHandler):
     # -- config / models ---------------------------------------------------
 
     def public_config(self):
-        image_models, video_models = catalog.fetch_model_lists()
+        video_models = catalog.fetch_video_models()
         cfg = config.load_config()
-
-        image_ids = {entry["id"] for entry in image_models}
-        model = cfg.get("model")
-        if model not in image_ids:
-            model = (
-                settings.DEFAULT_MODEL
-                if settings.DEFAULT_MODEL in image_ids
-                else (image_models[0]["id"] if image_models else settings.DEFAULT_MODEL)
-            )
-        image_caps = catalog.image_model_caps(model)
-
-        resolutions = image_caps.get("resolutions") or []
-        resolution = cfg.get("resolution")
-        if resolutions and resolution not in resolutions:
-            preferred = ["2K", "1K", "1.5K", "4K", "768", "512"]
-            resolution = next(
-                (value for value in preferred if value in resolutions), resolutions[0]
-            )
-        elif not resolution:
-            resolution = "1K"
-
-        aspect = cfg.get("aspect_ratio")
-        aspect_choices = image_caps.get("aspect_ratios") or []
-        if aspect_choices:
-            if aspect not in aspect_choices:
-                aspect = aspect_choices[0]
-        elif aspect not in settings.RATIO_BUTTONS:
-            aspect = "3:4"
-
-        count = max(1, min(image_caps.get("max_count") or 1, as_int(cfg.get("count"), 1)))
 
         video_ids = {entry["id"] for entry in video_models}
         video_model = cfg.get("video_model")
@@ -404,27 +381,13 @@ class Handler(BaseHTTPRequestHandler):
                 else (video_models[0]["id"] if video_models else settings.DEFAULT_VIDEO_MODEL)
             )
         caps = catalog.video_model_caps(video_model)
-        mode = cfg.get("mode") if cfg.get("mode") in ("image", "video") else "image"
 
         return {
             "api_key_set": bool(cfg.get("api_key")),
             "out_dir": cfg.get("out_dir", ""),
-            "model": model,
-            "models": image_models,
-            "resolution": resolution,
-            "aspect_ratio": aspect,
-            "count": count,
             "seed": cfg.get("seed") or 0,
             "prompt": cfg.get("prompt", ""),
             "theme": cfg.get("theme") or "dark",
-            "aspect_ratios": list(settings.RATIO_BUTTONS),
-            "res_options": [
-                {"title": "Standard", "value": "1K"},
-                {"title": "High", "value": "2K"},
-                {"title": "Ultra", "value": "4K"},
-            ],
-            "max_references": image_caps.get("max_references") or 0,
-            "mode": mode,
             "video_model": video_model,
             "video_models": video_models,
             "video_duration": catalog.normalize_choice(
@@ -437,9 +400,6 @@ class Handler(BaseHTTPRequestHandler):
                 cfg.get("video_aspect_ratio"), caps["aspect_ratios"], "16:9"
             ),
             "video_audio": bool(cfg.get("video_audio", True)),
-            "upscale_tone_match": as_bool(
-                cfg.get("upscale_tone_match"), True
-            ),
             "max_video_references": settings.MAX_VIDEO_REFERENCES,
         }
 
@@ -472,189 +432,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": f"invalid reference: {error}"}, 400)
                 return None
         return prepared
-
-    def start_job(self, data):
-        prompt = (data.get("prompt") or "").strip()
-        if not prompt:
-            self.send_json({"error": "prompt is required"}, 400)
-            return
-        if len(prompt) > settings.MAX_PROMPT_CHARS:
-            self.send_json({"error": f"prompt is too long (max {settings.MAX_PROMPT_CHARS} chars)"}, 400)
-            return
-        model = (
-            (data.get("model") or "").strip()
-            or config.load_config().get("model")
-            or settings.DEFAULT_MODEL
-        )
-        caps = catalog.image_model_caps(model)
-        n = max(1, min(caps["max_count"] or 1, as_int(data.get("n"), 1)))
-        api_key = config.resolve_api_key(data.get("api_key"))
-        if not api_key:
-            self.send_json(
-                {"error": "no API key configured; add one in Settings"}, 400
-            )
-            return
-
-        references = self.parse_references(data)
-        max_refs = min(core.MAX_REFERENCES, caps.get("max_references") or 0)
-        if max_refs <= 0:
-            max_refs = core.MAX_REFERENCES
-        if len(references) > max_refs:
-            self.send_json({"error": f"at most {max_refs} references allowed"}, 400)
-            return
-        references = self.prepare_references(references)
-        if references is None:
-            return
-
-        seed_value = self.parse_seed(data) if caps["seed"] else None
-        resolution = data.get("resolution") or None
-        if resolution and resolution not in caps["resolutions"]:
-            resolution = None
-        aspect_ratio = data.get("aspect_ratio") or None
-        if aspect_ratio and aspect_ratio not in caps["aspect_ratios"]:
-            aspect_ratio = None
-        params = {
-            "model": model,
-            "prompt": prompt,
-            "api_key": api_key,
-            "out_dir": (
-                (data.get("out_dir") or "").strip()
-                or config.load_config().get("out_dir")
-                or settings.DEFAULT_OUT_DIR
-            ),
-            "resolution": resolution,
-            "aspect_ratio": aspect_ratio,
-            "n": n,
-            "seed": seed_value,
-            "references": references,
-        }
-        job = jobs.new_job(params)
-        jobs.start(job, jobs.run_job)
-        self.send_json({"id": job["id"]})
-
-    def start_upscale_job(self, data):
-        upload = data.get("source")
-        if upload is not None:
-            if not isinstance(upload, str) or not upload.startswith("data:"):
-                self.send_json({"error": "source must be an image data URL"}, 400)
-                return
-            try:
-                reference = media.store_upscale_source(upload, data.get("name"))
-            except ValueError as error:
-                self.send_json({"error": f"invalid upscale source: {error}"}, 400)
-                return
-            entry_id = None
-            source = reference["path"]
-            source_size = reference["size"]
-        else:
-            entry_id = as_int(data.get("id"), -1)
-            entry = history.history_entry(entry_id)
-            if not entry:
-                self.send_json({"error": "image not found"}, 400)
-                return
-            if (
-                entry.get("kind") != "image"
-                or str(entry.get("media") or "").startswith("video/")
-            ):
-                self.send_json({"error": "only images can be upscaled"}, 400)
-                return
-            if entry.get("upscale"):
-                self.send_json({"error": "this image was already upscaled"}, 400)
-                return
-            source = entry.get("path") or ""
-            if not source or not os.path.isfile(source):
-                self.send_json({"error": "source image file is missing"}, 400)
-                return
-            source_size = core.image_dimensions(source)
-            file_size = os.path.getsize(source)
-            reference = {
-                "url": f"/api/thumbs/h/{entry_id}",
-                "name": os.path.basename(source),
-                "path": source,
-                "bytes": file_size,
-                "source_bytes": file_size,
-            }
-
-        cfg = config.load_config()
-        requested = (
-            (data.get("model") or "").strip()
-            or cfg.get("model")
-            or core.MODEL
-        )
-        caps = catalog.image_model_caps(requested)
-        model = requested
-        if (
-            "4K" not in (caps.get("resolutions") or [])
-            or (caps.get("max_references") or 0) <= 0
-        ):
-            fallback = core.MODEL
-            fallback_caps = catalog.image_model_caps(fallback)
-            if (
-                "4K" in (fallback_caps.get("resolutions") or [])
-                and (fallback_caps.get("max_references") or 0) > 0
-            ):
-                model = fallback
-                caps = fallback_caps
-            else:
-                self.send_json(
-                    {
-                        "error": (
-                            f"{requested} cannot upscale from a reference image "
-                            "at 4K"
-                        )
-                    },
-                    400,
-                )
-                return
-
-        api_key = config.resolve_api_key(data.get("api_key"))
-        if not api_key:
-            self.send_json(
-                {"error": "no API key configured; add one in Settings"}, 400
-            )
-            return
-
-        size = source_size
-        aspect_ratio = (
-            core.closest_aspect_ratio(
-                size[0], size[1], caps.get("aspect_ratios") or ()
-            )
-            if size
-            else None
-        )
-        params = {
-            "model": model,
-            "prompt": core.UPSCALE_PROMPT,
-            "api_key": api_key,
-            "out_dir": cfg.get("out_dir") or settings.DEFAULT_OUT_DIR,
-            "resolution": "4K",
-            "aspect_ratio": aspect_ratio,
-            "n": 1,
-            "seed": self.parse_seed(data),
-            "references": [reference],
-            "upscale": True,
-            "upscaled_from": entry_id,
-            "source_size": list(size) if size else None,
-            "tone_match": as_bool(
-                data.get("tone_match", cfg.get("upscale_tone_match")), True
-            ),
-        }
-        label = (
-            f"Upscale image #{entry_id} to 4K"
-            if entry_id is not None
-            else f"Upscale {reference['name']} to 4K"
-        )
-        job = jobs.new_job(params, label=label)
-        jobs.start(job, jobs.run_job)
-        self.send_json(
-            {
-                "id": job["id"],
-                "model": model,
-                "aspect_ratio": aspect_ratio,
-                "resolution": "4K",
-                "tone_match": params["tone_match"],
-            }
-        )
 
     def start_video_job(self, data):
         prompt = (data.get("prompt") or "").strip()
@@ -877,12 +654,6 @@ class Handler(BaseHTTPRequestHandler):
                 update["out_dir"] = os.path.expanduser(str(update["out_dir"]).strip())
             cfg = config.save_config(update)
             self.send_json({"ok": True, "api_key_set": bool(cfg.get("api_key"))})
-            return
-        if path == "/api/generate":
-            self.start_job(data)
-            return
-        if path == "/api/upscale":
-            self.start_upscale_job(data)
             return
         if path == "/api/videos/generate":
             self.start_video_job(data)

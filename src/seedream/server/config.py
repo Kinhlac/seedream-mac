@@ -16,17 +16,12 @@ def _config_defaults(config):
         config["api_key"] = os.environ.get("OPENROUTER_API_KEY") or ""
     if not config.get("out_dir"):
         config["out_dir"] = settings.DEFAULT_OUT_DIR
-    if not config.get("model"):
-        config["model"] = settings.DEFAULT_MODEL
-    if config.get("mode") not in ("image", "video"):
-        config["mode"] = "image"
     if not config.get("video_model"):
         config["video_model"] = settings.DEFAULT_VIDEO_MODEL
     config.setdefault("video_duration", 5)
     config.setdefault("video_resolution", "720p")
     config.setdefault("video_aspect_ratio", "16:9")
     config.setdefault("video_audio", True)
-    config.setdefault("upscale_tone_match", True)
     config.setdefault("theme", "dark")
     return config
 

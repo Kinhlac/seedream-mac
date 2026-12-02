@@ -1,8 +1,5 @@
 """Integration tests for the web server (no network required)."""
 
-import base64
-import gzip
-import http.client
 import io
 import json
 import os
@@ -10,20 +7,15 @@ import socket
 import threading
 import time
 import unittest
-import urllib.parse
 from unittest import mock
 
 from support import (
     CONFIG_DIR,
     OUT_DIR,
-    TINY_PNG,
     ServerTestCase,
     catalog,
     config,
-    core,
-    handler,
     history,
-    jobs,
     make_png,
     media,
     png_data_url,
@@ -39,9 +31,9 @@ class WebIntegrationTest(ServerTestCase):
         public = json.loads(raw)
         self.assertNotIn("api_key", public)
         self.assertTrue(public["api_key_set"])
-        self.assertGreaterEqual(len(public["models"]), 1)
+        self.assertGreaterEqual(len(public["video_models"]), 1)
         self.assertEqual(public["out_dir"], OUT_DIR)
-        self.assertTrue(public["upscale_tone_match"])
+        self.assertNotIn("models", public)
 
     def test_config_merge_and_permissions(self):
         origin = f"http://127.0.0.1:{self.port}"
@@ -227,172 +219,6 @@ class WebIntegrationTest(ServerTestCase):
         response, full = self.request("GET", f"/api/files/h/{entry['id']}")
         self.assertEqual(response.status, 200)
         self.assertEqual(len(full), source_size)
-
-    def test_upscale_endpoint_builds_4k_job(self):
-        config.save_config({"api_key": "sk-test"})
-        entry = self.add_image_entry(1600, 1200)
-        origin = f"http://127.0.0.1:{self.port}"
-        with mock.patch.object(jobs, "run_job", lambda job: None):
-            response, raw = self.request(
-                "POST",
-                "/api/upscale",
-                {"id": entry["id"], "model": "bytedance-seed/seedream-4.5"},
-                {"Origin": origin},
-            )
-        self.assertEqual(response.status, 200, raw)
-        payload = json.loads(raw)
-        self.assertEqual(payload["resolution"], "4K")
-        self.assertEqual(payload["aspect_ratio"], "4:3")
-        with jobs.JOBS_LOCK:
-            job = jobs.JOBS[payload["id"]]
-        params = job["params"]
-        self.assertTrue(params["upscale"])
-        self.assertEqual(params["upscaled_from"], entry["id"])
-        self.assertEqual(params["prompt"], core.UPSCALE_PROMPT)
-        self.assertEqual(params["resolution"], "4K")
-        self.assertEqual(params["aspect_ratio"], "4:3")
-        self.assertEqual(params["n"], 1)
-        self.assertEqual(params["source_size"], [1600, 1200])
-        self.assertEqual(params["references"][0]["path"], entry["path"])
-        self.assertTrue(params["tone_match"])
-
-    def test_upscale_job_completes_and_records_history(self):
-        config.save_config({"api_key": "sk-test"})
-        entry = self.add_image_entry(1200, 900)
-        origin = f"http://127.0.0.1:{self.port}"
-        result = {
-            "data": [
-                {
-                    "b64_json": base64.b64encode(TINY_PNG).decode(),
-                    "media_type": "image/png",
-                }
-            ],
-            "usage": {"cost": 0.25},
-        }
-        poll = None
-        with mock.patch.object(core, "request_images", return_value=result):
-            response, raw = self.request(
-                "POST",
-                "/api/upscale",
-                {"id": entry["id"]},
-                {"Origin": origin},
-            )
-            self.assertEqual(response.status, 200, raw)
-            job_id = json.loads(raw)["id"]
-            deadline = time.time() + 5
-            while time.time() < deadline:
-                _, raw = self.request("GET", f"/api/jobs/{job_id}?since=0")
-                poll = json.loads(raw)
-                if poll["status"] != "running":
-                    break
-                time.sleep(0.02)
-        self.assertIsNotNone(poll)
-        self.assertEqual(poll["status"], "done", poll)
-        image = poll["images"][0]
-        self.assertTrue(image.get("upscale"))
-        self.assertEqual(image["upscaled_from"], entry["id"])
-        self.assertEqual(image["prompt"], core.UPSCALE_PROMPT)
-        self.assertEqual(image["resolution"], "4K")
-        self.assertEqual(image["aspect_ratio"], "4:3")
-        self.assertEqual(image["output_size"], [1, 1])
-        self.assertTrue(image["tone_match"])
-        self.assertEqual(image["upscale_prompt_version"], 3)
-        self.assertTrue(any("tone/detail matched" in line for line in poll["log"]))
-        self.assertTrue(os.path.exists(image["path"]))
-        self.assertTrue(os.path.exists(entry["path"]))
-
-    def test_upscale_upload_preserves_full_resolution(self):
-        config.save_config({"api_key": "sk-test"})
-        blob = make_png(2000, 1000)
-        origin = f"http://127.0.0.1:{self.port}"
-        with mock.patch.object(jobs, "run_job", lambda job: None):
-            response, raw = self.request(
-                "POST",
-                "/api/upscale",
-                {"source": png_data_url(blob), "name": "upload.png"},
-                {"Origin": origin},
-            )
-        self.assertEqual(response.status, 200, raw)
-        payload = json.loads(raw)
-        self.assertIn(payload["aspect_ratio"], ("2:1", "16:9"))
-        with jobs.JOBS_LOCK:
-            params = jobs.JOBS[payload["id"]]["params"]
-        self.assertIsNone(params["upscaled_from"])
-        self.assertEqual(params["source_size"], [2000, 1000])
-        ref = params["references"][0]
-        from PIL import Image
-
-        with Image.open(ref["path"]) as image:
-            self.assertEqual(image.size, (2000, 1000))
-        self.assertEqual(ref["bytes"], len(blob))
-        self.assertEqual(params["prompt"], core.UPSCALE_PROMPT)
-
-    def test_upscale_upload_rejects_invalid_image(self):
-        config.save_config({"api_key": "sk-test"})
-        origin = f"http://127.0.0.1:{self.port}"
-        response, raw = self.request(
-            "POST",
-            "/api/upscale",
-            {"source": "data:image/png;base64,bm90YW5pbWFnZQ==", "name": "bad.png"},
-            {"Origin": origin},
-        )
-        self.assertEqual(response.status, 400, raw)
-
-    def test_upscale_tone_match_can_be_disabled(self):
-        config.save_config({"api_key": "sk-test", "upscale_tone_match": False})
-        entry = self.add_image_entry(800, 600)
-        origin = f"http://127.0.0.1:{self.port}"
-        with mock.patch.object(jobs, "run_job", lambda job: None):
-            response, raw = self.request(
-                "POST",
-                "/api/upscale",
-                {"id": entry["id"]},
-                {"Origin": origin},
-            )
-        self.assertEqual(response.status, 200, raw)
-        payload = json.loads(raw)
-        with jobs.JOBS_LOCK:
-            params = jobs.JOBS[payload["id"]]["params"]
-        self.assertFalse(params["tone_match"])
-
-    def test_upscale_rejects_bad_sources(self):
-        config.save_config({"api_key": "sk-test"})
-        origin = f"http://127.0.0.1:{self.port}"
-        video = self.add_file_entry(blob=b"video", media="video/mp4", suffix=".mp4")
-        image = self.add_image_entry(800, 800)
-        already = history.append_history(
-            [
-                {
-                    "kind": "image",
-                    "path": image["path"],
-                    "media": "image/jpeg",
-                    "prompt": "up",
-                    "time": "now",
-                    "refs": [],
-                    "upscale": True,
-                }
-            ]
-        )[0]
-        missing = history.append_history(
-            [
-                {
-                    "kind": "image",
-                    "path": os.path.join(OUT_DIR, "does-not-exist.png"),
-                    "media": "image/png",
-                    "prompt": "missing",
-                    "time": "now",
-                    "refs": [],
-                }
-            ]
-        )[0]
-        for entry_id in (video["id"], already["id"], missing["id"], 99999):
-            response, raw = self.request(
-                "POST",
-                "/api/upscale",
-                {"id": entry_id},
-                {"Origin": origin},
-            )
-            self.assertEqual(response.status, 400, (entry_id, raw))
 
     def test_missing_history_file_is_fine(self):
         response, raw = self.request("GET", "/api/history")

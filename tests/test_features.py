@@ -1,6 +1,5 @@
 """Video job lifecycle (mocked OpenRouter), resume, stop, and UI feature APIs."""
 
-import base64
 import http.server
 import io
 import json
@@ -278,8 +277,9 @@ class FeatureTest(ServerTestCase):
         self.assertIn("j", self.persisted())
         self.assertEqual(jobs.JOBS["j"]["status"], "error")
 
-    def test_image_jobs_cannot_be_stopped(self):
+    def test_finished_jobs_cannot_be_stopped(self):
         job = jobs.new_job({"prompt": "x"})
+        job["status"] = "done"
         response, body = self.post(f"/api/jobs/{job['id']}/stop")
         self.assertEqual(response.status, 400)
         response, _ = self.post("/api/jobs/nope/stop")
@@ -301,18 +301,6 @@ class FeatureTest(ServerTestCase):
         self.assertEqual(self.persisted(), {})
 
     # -- images: per-image cost ---------------------------------------------
-
-    def test_multi_image_job_splits_cost(self):
-        config.save_config({"api_key": "sk-test"})
-        result = {
-            "data": [{"b64_json": base64.b64encode(TINY_PNG).decode()}] * 2,
-            "usage": {"cost": 0.5},
-        }
-        with mock.patch.object(jobs.core, "request_images", return_value=result):
-            _, body = self.post("/api/generate", {"prompt": "two", "n": 2})
-            poll = self.wait_job(body["id"])
-        self.assertEqual([image["cost"] for image in poll["images"]], [0.25, 0.25])
-        self.assertAlmostEqual(poll["meta"]["cost"], 0.5)
 
     # -- favorites / spend / presets / reuse ---------------------------------
 
@@ -351,14 +339,13 @@ class FeatureTest(ServerTestCase):
 
     def test_spend_survives_gallery_deletion(self):
         config.save_config({"api_key": "sk-test"})
-        result = {"data": [{"b64_json": base64.b64encode(TINY_PNG).decode()}], "usage": {"cost": 0.3}}
-        with mock.patch.object(jobs.core, "request_images", return_value=result):
-            _, body = self.post("/api/generate", {"prompt": "paid"})
+        with mock.patch.object(jobs, "open_authorized", FakeOpenRouter(polls_until_done=1)):
+            _, body = self.post("/api/videos/generate", {"prompt": "paid"})
             poll = self.wait_job(body["id"])
         self.request("DELETE", "/api/history", headers={"Origin": self.origin})
         _, raw = self.request("GET", "/api/stats")
         stats = json.loads(raw)
-        self.assertAlmostEqual(stats["totals"]["all"]["cost"], 0.3)
+        self.assertAlmostEqual(stats["totals"]["all"]["cost"], 0.42)
         self.assertEqual(stats["totals"]["today"]["count"], 1)
         self.assertEqual(poll["status"], "done")
 

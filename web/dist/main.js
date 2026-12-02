@@ -1,13 +1,13 @@
-import { applyMode, buildModelMenu, buildThemeMenu, loadConfig, openSettings, saveConfig, updateKeyHint } from "./controls.js";
+import { buildModelMenu, buildThemeMenu, loadConfig, openSettings, saveConfig, updateKeyHint } from "./controls.js";
 import { closeDetail } from "./detail.js";
 import { closeDialog, el, openDialog, setStatus } from "./dom.js";
-import { clearGallery, copyImage, deleteEntry, deleteSelected, download, loadHistory, removeFailed, renderGallery, renderToolbar, toggleFavorite } from "./gallery.js";
+import { clearGallery, deleteEntry, deleteSelected, download, loadHistory, removeFailed, renderGallery, renderToolbar, toggleFavorite } from "./gallery.js";
 import { icon } from "./icons.js";
-import { generate, openUpscalePicker, resumeRunningJobs, upscaleFile, upscaleImage } from "./jobs.js";
+import { generate, resumeRunningJobs } from "./jobs.js";
 import { buildPromptsMenu, loadPresets } from "./prompts.js";
 import { addFiles, copyRefImage, pasteFromClipboard, renderRefs } from "./refs.js";
 import { reuseEntry } from "./reuse.js";
-import { loadStats, showSpend, updateEstimate } from "./spend.js";
+import { loadStats, showSpend } from "./spend.js";
 import { state } from "./state.js";
 export function buildMenu() {
     const menu = document.createElement("div");
@@ -15,7 +15,6 @@ export function buildMenu() {
     menu.hidden = true;
     const items = [
         ["Settings…", openSettings],
-        ["Upscale image…", openUpscalePicker],
         ["Clear gallery", () => void clearGallery()],
         ["Copy output folder path", copyOutDir],
         ["View logs…", showLogs],
@@ -58,9 +57,6 @@ export async function copyOutDir() {
     setStatus("Output folder path copied");
 }
 export function wireEvents() {
-    document.querySelectorAll(".mode-btn").forEach((btn) => {
-        btn.addEventListener("click", () => applyMode(btn.dataset.mode || "image"));
-    });
     el("video-audio").addEventListener("change", (event) => {
         if (state.config) {
             state.config = {
@@ -85,13 +81,6 @@ export function wireEvents() {
         const input = event.target;
         if (input.files)
             void addFiles(input.files);
-        input.value = "";
-    });
-    el("upscale-file-input").addEventListener("change", (event) => {
-        const input = event.target;
-        const file = input.files?.[0];
-        if (file)
-            void upscaleFile(file);
         input.value = "";
     });
     el("btn-clear-refs").addEventListener("click", () => {
@@ -152,7 +141,6 @@ export function wireEvents() {
     });
     el("btn-spend").addEventListener("click", showSpend);
     el("spend-close").addEventListener("click", () => closeDialog(el("spend-dialog")));
-    el("count").addEventListener("input", updateEstimate);
     el("btn-history").addEventListener("click", showLogs);
     el("btn-share").addEventListener("click", () => void copyOutDir());
     el("btn-download-selected").addEventListener("click", () => {
@@ -179,14 +167,6 @@ export function wireEvents() {
     el("d-download").addEventListener("click", () => {
         if (state.detailId !== null)
             download(state.detailId);
-    });
-    el("d-copy").addEventListener("click", () => {
-        if (state.detailId !== null)
-            void copyImage(state.detailId);
-    });
-    el("d-upscale").addEventListener("click", () => {
-        if (state.detailId !== null)
-            void upscaleImage(state.detailId);
     });
     el("d-fav").addEventListener("click", () => {
         if (state.detailId !== null)
@@ -215,7 +195,6 @@ export function wireEvents() {
         state.config = {
             ...state.config,
             out_dir: el("set-out-dir").value.trim(),
-            upscale_tone_match: el("set-tone-match").checked,
             api_key_set: state.config?.api_key_set || !!key,
         };
         saveConfig(key ? { api_key: key } : {});
@@ -247,9 +226,7 @@ export function setHeaderIcons() {
         ["btn-menu", "menu"],
         ["d-fav", "star"],
         ["d-reuse", "reuse"],
-        ["d-copy", "copy"],
         ["d-download", "download"],
-        ["d-upscale", "upscale"],
         ["d-delete", "trash"],
         ["d-close", "close"],
         ["generate-icon", "sparkle"],

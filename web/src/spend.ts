@@ -1,4 +1,4 @@
-import { checkedDuration, checkedResolution, modelLabel, videoModelLabel } from "./controls.js";
+import { checkedDuration, checkedResolution, videoModelLabel } from "./controls.js";
 import { api, el, money, openDialog } from "./dom.js";
 import { state } from "./state.js";
 import type { Stats } from "./types.js";
@@ -27,18 +27,8 @@ interface Estimate {
 }
 
 /** Average cost of recent runs with the same model + resolution, scaled. */
-export function estimate(
-  kind: "image" | "video",
-  model: string,
-  resolution: string,
-  amount: number,
-  upscale = false,
-): Estimate | null {
-  const key =
-    kind === "video"
-      ? `video|${model}|${resolution}`
-      : `image|${model}|${resolution}|${upscale ? "upscale" : ""}`;
-  const found = state.stats?.estimates[key];
+export function estimate(model: string, resolution: string, amount: number): Estimate | null {
+  const found = state.stats?.estimates[`video|${model}|${resolution}`];
   if (!found) return null;
   return { cost: found.avg * Math.max(1, amount), samples: found.samples };
 }
@@ -53,20 +43,11 @@ export function updateEstimate(): void {
     node.textContent = "";
     return;
   }
-  const video = state.mode === "video";
-  const value = video
-    ? estimate(
-        "video",
-        state.config.video_model,
-        checkedResolution() || state.config.video_resolution,
-        checkedDuration(),
-      )
-    : estimate(
-        "image",
-        state.config.model,
-        checkedResolution() || state.config.resolution,
-        Number(el<HTMLInputElement>("count").value) || 1,
-      );
+  const value = estimate(
+    state.config.video_model,
+    checkedResolution() || state.config.video_resolution,
+    checkedDuration(),
+  );
   node.textContent = describeEstimate(value);
   node.title = value
     ? `Estimated from ${Math.min(value.samples, 20)} recent run(s) with this model and resolution`
@@ -97,8 +78,9 @@ export function showSpend(): void {
       totals.appendChild(box);
     }
     for (const row of stats.by_model) {
+      if (row.kind !== "video") continue;
       const tr = document.createElement("tr");
-      const name = row.kind === "video" ? videoModelLabel(row.model) : modelLabel(row.model);
+      const name = videoModelLabel(row.model);
       for (const text of [name, String(row.count), money(row.cost)]) {
         const td = document.createElement("td");
         td.textContent = text;

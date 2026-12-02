@@ -12,7 +12,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 from . import settings
 from .config import load_config
@@ -21,10 +20,6 @@ from .util import read_json, write_json_atomic
 VIDEO_CACHE = {"models": None, "at": 0.0}
 VIDEO_CACHE_LOCK = threading.Lock()
 VIDEO_FETCH_LOCK = threading.Lock()
-
-IMAGE_CACHE = {"models": None, "at": 0.0}
-IMAGE_CACHE_LOCK = threading.Lock()
-IMAGE_FETCH_LOCK = threading.Lock()
 
 
 def _shape_video_model(entry):
@@ -171,82 +166,6 @@ def video_model_caps(model):
     fallback = _shape_video_model({"id": model, "name": model})
     fallback.update(settings.VIDEO_FALLBACK_CAPS)
     return fallback
-
-
-def _shape_image_model(entry):
-    params = entry.get("supported_parameters") or {}
-
-    def enum_values(key):
-        value = params.get(key)
-        if value and value.get("type") == "enum":
-            return list(value.get("values") or [])
-        return []
-
-    def max_value(key, default):
-        value = params.get(key)
-        if value and value.get("type") == "range":
-            try:
-                return int(value.get("max"))
-            except (TypeError, ValueError):
-                return default
-        return default
-
-    return {
-        "id": entry.get("id", ""),
-        "label": entry.get("label") or entry.get("name") or entry.get("id", ""),
-        "resolutions": enum_values("resolution"),
-        "aspect_ratios": enum_values("aspect_ratio"),
-        "max_count": max_value("n", 1),
-        "max_references": max_value("input_references", 0),
-        "seed": bool(params.get("seed")),
-    }
-
-
-def _fallback_image_models():
-    models = []
-    for entry in settings.MODELS:
-        model = _shape_image_model({"id": entry["id"], "label": entry["label"]})
-        model.update(settings.IMAGE_FALLBACK_CAPS)
-        models.append(model)
-    return models
-
-
-def fetch_image_models():
-    models = _fetch_model_list(
-        url=settings.IMAGE_MODELS_URL,
-        cache_path=settings.IMAGE_CACHE_PATH,
-        cache=IMAGE_CACHE,
-        cache_lock=IMAGE_CACHE_LOCK,
-        fetch_lock=IMAGE_FETCH_LOCK,
-        curated=settings.MODELS,
-        shape=_shape_image_model,
-        fallback=_fallback_image_models,
-        log_name="image",
-    )
-    # The curated labels are nicer than the API names.
-    labels = {entry["id"]: entry["label"] for entry in settings.MODELS}
-    for model in models:
-        if model.get("id") in labels:
-            model["label"] = labels[model["id"]]
-    return models
-
-
-def image_model_caps(model):
-    for entry in fetch_image_models():
-        if entry["id"] == model:
-            return entry
-    fallback = _shape_image_model({"id": model, "label": model})
-    fallback.update(settings.IMAGE_FALLBACK_CAPS)
-    return fallback
-
-
-def fetch_model_lists():
-    if settings.OFFLINE:
-        return fetch_image_models(), fetch_video_models()
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        image_future = pool.submit(fetch_image_models)
-        video_future = pool.submit(fetch_video_models)
-        return image_future.result(), video_future.result()
 
 
 def normalize_choice(value, choices, fallback):

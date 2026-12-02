@@ -11,7 +11,7 @@
     <div class="brand">
       <span class="brand-name">seedream</span>
       <button class="model-btn" id="btn-model" title="Switch model">
-        <span id="model-label">Seedream 4.5</span>
+        <span id="model-label">Seedance 2.0 Fast</span>
         <span class="chevron"></span>
       </button>
     </div>
@@ -25,18 +25,13 @@
 
   <main class="layout">
     <aside class="sidebar">
-      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Generation mode">
-        <button class="mode-btn checked" data-mode="image" role="tab">Images</button>
-        <button class="mode-btn" data-mode="video" role="tab">Videos</button>
-      </div>
-
       <div class="label-row">
         <label class="section-label" for="prompt">Prompt</label>
         <button class="link-btn" id="btn-prompts" type="button" aria-haspopup="menu">Saved &amp; recent</button>
       </div>
       <textarea id="prompt" class="prompt-input"></textarea>
 
-      <label class="section-label" id="ref-label">References</label>
+      <label class="section-label" id="ref-label">Frames / references</label>
       <div id="refbox" class="refbox" tabindex="0">
         <div id="ref-tiles" class="ref-tiles"></div>
         <div id="ref-hint" class="ref-hint">
@@ -44,17 +39,16 @@
             <path d="M12 16V8m0 0 4 4m-4-4-4 4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M4 19h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
           </svg>
-          <span id="ref-hint-text">Drop images here, or press Ctrl+V to paste</span>
+          <span id="ref-hint-text">Ref 1 = first frame, ref 2 = last frame, extra refs = style</span>
         </div>
       </div>
       <div class="ref-actions">
         <button class="btn" id="btn-add-ref">Add image</button>
         <button class="btn" id="btn-paste-ref">Paste</button>
         <button class="btn" id="btn-clear-refs">Clear</button>
-        <span class="muted" id="ref-count">0 / 14 used</span>
+        <span class="muted" id="ref-count">0 / 4 used</span>
       </div>
       <input type="file" id="ref-file-input" accept="image/*" multiple hidden>
-      <input type="file" id="upscale-file-input" accept="image/*" hidden>
 
       <label class="section-label" id="ratio-label">Aspect ratio</label>
       <div id="ratio-grid" class="ratio-grid"></div>
@@ -62,7 +56,7 @@
       <label class="section-label" id="res-label">Resolution</label>
       <div id="res-options" class="res-options"></div>
 
-      <div id="video-options" class="video-options" hidden>
+      <div id="video-options" class="video-options">
         <label class="section-label">Duration</label>
         <div id="duration-grid" class="ratio-grid"></div>
         <label class="toggle-row" for="video-audio">
@@ -72,10 +66,6 @@
       </div>
 
       <div class="options-row">
-        <div class="option-box" id="count-box">
-          <label class="section-label" for="count">Count</label>
-          <input type="number" id="count" class="field" min="1" max="10" value="1">
-        </div>
         <div class="option-box" id="seed-box">
           <label class="section-label" for="seed">Seed</label>
           <input type="number" id="seed" class="field" min="0" placeholder="random" value="0">
@@ -115,7 +105,7 @@
       </div>
       <div class="gallery-grid" id="gallery"></div>
       <div class="empty-state" id="empty-state">
-        <p>No generations yet.</p>
+        <p>No videos yet.</p>
         <p class="muted" id="empty-hint">Write a prompt and press Generate.</p>
       </div>
     </section>
@@ -124,18 +114,16 @@
       <button class="icon-btn lightbox-close" id="d-close" title="Close"></button>
       <div class="lightbox-card">
         <div class="lightbox-image-wrap" id="d-image-wrap">
-          <img id="d-image" alt="Generated image">
-          <video id="d-video" controls loop playsinline hidden></video>
+          <img id="d-image" alt="" hidden>
+          <video id="d-video" controls loop playsinline></video>
         </div>
         <div class="lightbox-panel">
           <div class="detail-head">
-            <span class="detail-title" id="d-title">Seedream v4.5</span>
+            <span class="detail-title" id="d-title">Video</span>
             <span class="spacer"></span>
             <button class="icon-btn" id="d-fav" title="Favorite"></button>
             <button class="icon-btn" id="d-reuse" title="Reuse settings"></button>
-            <button class="icon-btn" id="d-copy" title="Copy image"></button>
             <button class="icon-btn" id="d-download" title="Download"></button>
-            <button class="icon-btn" id="d-upscale" title="Upscale to 4K"></button>
             <button class="icon-btn" id="d-delete" title="Delete"></button>
           </div>
           <div class="detail-scroll">
@@ -162,11 +150,6 @@
         <label class="show-key"><input type="checkbox" id="set-show-key"> Show</label>
       </div>
       <span class="muted key-hint" id="set-key-hint"></span>
-      <label class="toggle-row" for="set-tone-match">
-        <input type="checkbox" id="set-tone-match">
-        <span>Match upscale tone and detail to source</span>
-      </label>
-      <span class="muted key-hint">Restores the source's brightness/color and matches its natural detail level, countering both darkening and over-sharpening.</span>
       <div class="modal-actions">
         <span class="spacer"></span>
         <button class="btn" id="set-cancel" type="button">Cancel</button>

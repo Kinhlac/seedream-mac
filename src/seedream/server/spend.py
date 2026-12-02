@@ -12,7 +12,7 @@ import time
 from collections import Counter
 
 from . import history, settings
-from .util import as_float, as_int
+from .util import as_float, as_int, replace_with_retry
 
 SPEND_LOCK = threading.Lock()
 ESTIMATE_WINDOW = 20
@@ -54,7 +54,7 @@ def _seed_locked(skip_job=None):
         for row in rows:
             handle.write(json.dumps(row, separators=(",", ":")) + "\n")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, settings.SPEND_PATH)
+    replace_with_retry(tmp, settings.SPEND_PATH)
 
 
 def record_job(entries, total_cost):

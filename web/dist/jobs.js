@@ -1,9 +1,8 @@
-import { applyMode, checkedDuration, checkedRatio, checkedResolution, imageModel, maxRefs, modelLabel, openSettings, saveConfig, videoModel } from "./controls.js";
-import { closeDetail } from "./detail.js";
-import { api, el, readFileAsDataUrl, sendJson, setStatus } from "./dom.js";
-import { isVideoEntry, renderGallery } from "./gallery.js";
+import { checkedDuration, checkedRatio, checkedResolution, maxRefs, saveConfig, videoModel } from "./controls.js";
+import { api, el, sendJson, setStatus } from "./dom.js";
+import { renderGallery } from "./gallery.js";
 import { icon } from "./icons.js";
-import { describeEstimate, estimate, loadStats } from "./spend.js";
+import { loadStats } from "./spend.js";
 import { state } from "./state.js";
 /** Consecutive poll failures tolerated (e.g. while the server restarts). */
 const MAX_POLL_FAILURES = 30;
@@ -18,127 +17,35 @@ export async function generate() {
         setStatus(`At most ${maxRefs()} references`);
         return;
     }
-    const isVideo = state.mode === "video";
     const seedRaw = el("seed").value.trim();
     const seed = seedRaw === "" ? null : Number(seedRaw) || null;
-    const shared = {
+    const payload = {
         prompt,
         references: state.refs,
         out_dir: state.config?.out_dir || "",
+        model: state.config?.video_model || "",
+        duration: checkedDuration(),
+        resolution: checkedResolution() || state.config?.video_resolution || "",
+        aspect_ratio: checkedRatio() || state.config?.video_aspect_ratio || "",
+        generate_audio: el("video-audio").checked,
+        seed: videoModel()?.seed ? seed : null,
     };
-    const payload = isVideo
-        ? {
-            ...shared,
-            model: state.config?.video_model || "",
-            duration: checkedDuration(),
-            resolution: checkedResolution() || state.config?.video_resolution || "",
-            aspect_ratio: checkedRatio() || state.config?.video_aspect_ratio || "",
-            generate_audio: el("video-audio").checked,
-            seed: videoModel()?.seed ? seed : null,
-        }
-        : {
-            ...shared,
-            n: Math.max(1, Math.min(imageModel()?.max_count || 10, Number(el("count").value) || 1)),
-            seed: imageModel()?.seed === false ? null : seed,
-            model: state.config?.model || "",
-            resolution: checkedResolution() || state.config?.resolution || "",
-            aspect_ratio: checkedRatio() || state.config?.aspect_ratio || "",
-        };
     saveConfig();
     try {
-        const job = await api(isVideo ? "/api/videos/generate" : "/api/generate", {
+        const job = await api("/api/videos/generate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
         });
-        const placeholder = buildPlaceholderCard(prompt, isVideo, undefined, isVideo ? job.id : undefined);
-        state.pending.push({
-            jobId: job.id,
-            kind: isVideo ? "video" : "image",
-            placeholder,
-            prompt,
-        });
+        const placeholder = buildPlaceholderCard(prompt, job.id);
+        state.pending.push({ jobId: job.id, kind: "video", placeholder, prompt });
         renderGallery();
         updateActiveStatus();
-        pollJob(job.id, 0, isVideo ? 2000 : 800);
+        pollJob(job.id, 0, 2000);
     }
     catch (error) {
         setStatus(`Failed to start generation: ${error.message}`);
     }
-}
-export const MAX_UPSCALE_UPLOAD = 40 * 1024 * 1024;
-export async function requestUpscale(body, label) {
-    if (!state.config?.api_key_set) {
-        setStatus("Add an API key in Settings first");
-        openSettings();
-        return;
-    }
-    if (state.mode !== "image")
-        applyMode("image");
-    try {
-        const job = await api("/api/upscale", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...body, model: state.config?.model || "" }),
-        });
-        if (state.detailId !== null)
-            closeDetail();
-        const placeholder = buildPlaceholderCard(label, false, "Upscaling to 4K…");
-        state.pending.push({
-            jobId: job.id,
-            kind: "image",
-            placeholder,
-            prompt: label,
-        });
-        renderGallery();
-        updateActiveStatus();
-        setStatus(`Upscaling to 4K${job.aspect_ratio ? ` (${job.aspect_ratio})` : ""} with ${modelLabel(job.model)}…`);
-        pollJob(job.id, 0, 1200);
-    }
-    catch (error) {
-        setStatus(`Upscale failed: ${error.message}`);
-    }
-}
-export async function upscaleImage(id) {
-    const entry = state.entries.find((item) => item.id === id);
-    if (!entry || isVideoEntry(entry))
-        return;
-    if (entry.upscale) {
-        setStatus("This image was already upscaled");
-        return;
-    }
-    if (!window.confirm(`Upscale this image to 4K? This starts a new paid generation${upscaleCostHint()} and keeps the original.`)) {
-        return;
-    }
-    await requestUpscale({ id }, `Upscale image #${id} to 4K`);
-}
-export function openUpscalePicker() {
-    el("upscale-file-input").click();
-}
-export async function upscaleFile(file) {
-    if (file.type && !file.type.startsWith("image/")) {
-        setStatus("Choose an image file");
-        return;
-    }
-    if (file.size > MAX_UPSCALE_UPLOAD) {
-        setStatus("Upscale source must be smaller than 40 MB");
-        return;
-    }
-    if (!window.confirm(`Upscale ${file.name} to 4K? This starts a new paid generation${upscaleCostHint()}.`)) {
-        return;
-    }
-    try {
-        setStatus(`Reading ${file.name}…`);
-        const source = await readFileAsDataUrl(file);
-        await requestUpscale({ source, name: file.name }, `Upscale ${file.name} to 4K`);
-    }
-    catch {
-        setStatus("Could not read the selected image");
-    }
-}
-function upscaleCostHint() {
-    const value = estimate("image", state.config?.model || "", "4K", 1, true);
-    return value ? ` (${describeEstimate(value)} based on past upscales)` : "";
 }
 /** Stop waiting for a video job (OpenRouter has no cancel API). */
 async function stopJob(jobId, button) {
@@ -156,7 +63,7 @@ async function stopJob(jobId, button) {
         setStatus(`Could not stop: ${error.message}`);
     }
 }
-export function buildPlaceholderCard(prompt, isVideo, titleText, stoppableJobId) {
+export function buildPlaceholderCard(prompt, stoppableJobId) {
     const card = document.createElement("div");
     card.className = "card";
     const imgWrap = document.createElement("div");
@@ -181,8 +88,7 @@ export function buildPlaceholderCard(prompt, isVideo, titleText, stoppableJobId)
     footer.className = "card-footer";
     const title = document.createElement("div");
     title.className = "card-title";
-    title.textContent =
-        titleText || (isVideo ? "Generating video…" : "Generating…");
+    title.textContent = "Generating video…";
     const meta = document.createElement("div");
     meta.className = "card-meta";
     meta.textContent = prompt.length > 60 ? `${prompt.slice(0, 60)}…` : prompt;
@@ -228,7 +134,7 @@ export function pollJob(jobId, since, delay = 800, failures = 0) {
         }
         state.pending = state.pending.filter((pending) => pending.jobId !== jobId);
         setStatus(error.message === "unknown job"
-            ? "A running job was lost when the server restarted (image jobs cannot resume)"
+            ? "A running job was lost when the server restarted"
             : "Lost connection to the server");
         renderGallery();
         updateActiveStatus();
@@ -243,7 +149,7 @@ export function completeJob(jobId, poll) {
     else if (poll.error) {
         state.failed.push({
             id: Date.now(),
-            kind: pending ? pending.kind : state.mode,
+            kind: "video",
             message: poll.error,
             prompt: pending ? pending.prompt : "",
             time: new Date().toLocaleString(),
@@ -253,8 +159,7 @@ export function completeJob(jobId, poll) {
     else {
         state.entries = [...poll.images.slice().reverse(), ...state.entries];
         const meta = poll.meta;
-        const isVideo = poll.images.length > 0 && isVideoEntry(poll.images[0]);
-        const parts = [`Done: ${poll.images.length} ${isVideo ? "video(s)" : "image(s)"}`];
+        const parts = [`Done: ${poll.images.length} video(s)`];
         if (meta) {
             parts.push(`${meta.elapsed.toFixed(1)}s`);
             if (meta.cost)
@@ -278,10 +183,11 @@ export async function resumeRunningJobs() {
     for (const job of running) {
         if (state.pending.some((item) => item.jobId === job.id))
             continue;
-        const isVideo = job.kind === "video";
-        const placeholder = buildPlaceholderCard(job.label, isVideo, job.upscale ? "Upscaling to 4K…" : undefined, job.can_stop ? job.id : undefined);
-        state.pending.push({ jobId: job.id, kind: job.kind, placeholder, prompt: job.label });
-        pollJob(job.id, 0, isVideo ? 2000 : 1000);
+        if (job.kind !== "video")
+            continue;
+        const placeholder = buildPlaceholderCard(job.label, job.can_stop ? job.id : undefined);
+        state.pending.push({ jobId: job.id, kind: "video", placeholder, prompt: job.label });
+        pollJob(job.id, 0, 2000);
     }
     if (running.length) {
         renderGallery();

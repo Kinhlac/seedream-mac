@@ -1,6 +1,5 @@
 """One test per bug found while recovering the project."""
 
-import http.client
 import io
 import json
 import os
@@ -14,11 +13,10 @@ import urllib.error
 import urllib.parse
 from unittest import mock
 
-from PIL import Image
 from support import OUT_DIR, ROOT, ServerTestCase, catalog, config, history, jobs, settings
 from test_features import VIDEO_BYTES, FakeOpenRouter
 
-from seedream import cli, core
+from seedream import core
 from seedream.server import app, spend, util
 
 ORIENTATION_TAG = 0x0112
@@ -34,113 +32,6 @@ class UniqueFileTest(unittest.TestCase):
         first = core.unique_path(self.temp.name, "shot", "jpg")
         second = core.unique_path(self.temp.name, "shot", "jpg")
         self.assertNotEqual(first, second)
-
-    def test_parallel_jobs_in_the_same_second_keep_every_image(self):
-        results = []
-        barrier = threading.Barrier(8)
-        fixed_time = "20260101_000000"
-
-        def worker(index):
-            barrier.wait()
-            image = {"b64_json": "QUJD", "media_type": "image/png"}
-            results.extend(core.save_images([image], self.temp.name))
-
-        with mock.patch.object(core.time, "strftime", return_value=fixed_time):
-            threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join()
-        self.assertEqual(len({path for path, _media in results}), 8)
-
-
-class ApiFailureTest(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-
-    def test_failed_image_download_is_a_user_facing_error(self):
-        failure = urllib.error.URLError("cdn down")
-        with mock.patch.object(core, "_download", side_effect=failure):
-            with self.assertRaises(core.SeedreamError):
-                core.save_images([{"url": "https://cdn.example/a.png"}], self.temp.name)
-
-    def test_one_failed_image_does_not_discard_the_paid_others(self):
-        images = [{"url": "https://cdn.example/a.png"}, {"b64_json": "QUJD"}]
-        failure = urllib.error.URLError("cdn down")
-        with mock.patch.object(core, "_download", side_effect=failure):
-            with mock.patch("sys.stderr", io.StringIO()):
-                saved = core.save_images(images, self.temp.name)
-        self.assertEqual(len(saved), 1)
-        self.assertTrue(os.path.getsize(saved[0][0]) > 0)
-
-    def test_error_reported_with_http_200_is_surfaced(self):
-        body = io.BytesIO(json.dumps({"error": {"message": "no credits"}}).encode())
-        with mock.patch.object(core.urllib.request, "urlopen", return_value=body):
-            with self.assertRaisesRegex(core.SeedreamError, "no credits"):
-                core.request_images({"prompt": "x"}, "sk-test")
-
-    def test_cut_off_response_is_a_user_facing_error(self):
-        class CutOff(io.BytesIO):
-            def read(self, *args):
-                raise http.client.IncompleteRead(b"{")
-
-        with mock.patch.object(core.urllib.request, "urlopen", return_value=CutOff()):
-            with self.assertRaises(core.SeedreamError):
-                core.request_images({"prompt": "x"}, "sk-test")
-
-
-class ImageOrientationTest(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-
-    def phone_photo(self):
-        """A portrait photo stored landscape, as phones do: 40x30 + rotate 90."""
-        path = os.path.join(self.temp.name, "phone.jpg")
-        exif = Image.Exif()
-        exif[ORIENTATION_TAG] = ORIENTATION_ROTATED_90
-        Image.new("RGB", (40, 30), (200, 100, 50)).save(path, exif=exif)
-        return path
-
-    def test_dimensions_follow_exif_rotation(self):
-        self.assertEqual(core.image_dimensions(self.phone_photo()), (30, 40))
-
-    def test_tone_match_compares_against_the_upright_source(self):
-        path = os.path.join(self.temp.name, "phone.jpg")
-        exif = Image.Exif()
-        exif[ORIENTATION_TAG] = ORIENTATION_ROTATED_90
-        source = Image.new("RGB", (40, 30), (0, 0, 0))
-        source.paste((255, 255, 255), (0, 0, 40, 15))  # Top half of the stored image.
-        source.save(path, exif=exif, quality=100)
-        # Displayed upright, that bright half is the RIGHT side.
-        output = os.path.join(self.temp.name, "output.png")
-        Image.new("RGB", (30, 40), (128, 128, 128)).save(output)
-        seen = []
-        original_resize = Image.Image.resize
-
-        def spy(image, size, *args, **kwargs):
-            resized = original_resize(image, size, *args, **kwargs)
-            seen.append(resized.convert("L"))
-            return resized
-
-        with mock.patch.object(Image.Image, "resize", spy):
-            self.assertIsNotNone(core.match_image_tone(path, output))
-        left = seen[0].getpixel((2, 20))
-        right = seen[0].getpixel((27, 20))
-        self.assertLess(left, 60)
-        self.assertGreater(right, 195)
-
-    def test_tone_match_keeps_the_color_profile(self):
-        source = os.path.join(self.temp.name, "source.png")
-        output = os.path.join(self.temp.name, "output.jpg")
-        Image.new("RGB", (32, 32), (90, 120, 150)).save(source)
-        profile = b"fake-wide-gamut-profile"
-        Image.new("RGB", (32, 32), (100, 100, 100)).save(output, icc_profile=profile)
-        self.assertIsNotNone(core.match_image_tone(source, output))
-        with Image.open(output) as image:
-            self.assertEqual(image.info.get("icc_profile"), profile)
-
 
 class CorruptionTest(ServerTestCase):
     def quarantined(self, path):
@@ -233,7 +124,7 @@ class GalleryApiTest(ServerTestCase):
 
     def test_unexpected_error_returns_json_not_a_dropped_connection(self):
         with mock.patch("sys.stderr", io.StringIO()):
-            response, raw = self.request("POST", "/api/generate", {"prompt": 123})
+            response, raw = self.request("POST", "/api/videos/generate", {"prompt": 123})
         self.assertEqual(response.status, 500)
         self.assertEqual(json.loads(raw), {"error": "internal server error"})
 
@@ -337,28 +228,6 @@ class PaidWorkTest(ServerTestCase):
         self.assertEqual(poll["status"], "error")
         self.assertEqual(set(os.listdir(OUT_DIR)) - before, set())
 
-    def test_image_cost_is_recorded_even_if_saving_fails(self):
-        result = {"data": [{"b64_json": "QUJD"}], "usage": {"cost": 0.25}}
-        failure = core.SeedreamError("disk full")
-        with mock.patch.object(jobs.core, "request_images", return_value=result):
-            with mock.patch.object(jobs.core, "save_images", side_effect=failure):
-                _, raw = self.request("POST", "/api/generate", {"prompt": "fox"})
-                poll = self.wait_job(json.loads(raw)["id"])
-        self.assertEqual(poll["status"], "error")
-        self.assertEqual(spend.spend_summary()["totals"]["all"]["cost"], 0.25)
-
-    def test_multi_image_cost_is_counted_once(self):
-        images = [{"b64_json": "QUJD"}, {"b64_json": "QUJD"}]
-        result = {"data": images, "usage": {"cost": 0.5}}
-        with mock.patch.object(jobs.core, "request_images", return_value=result):
-            _, raw = self.request("POST", "/api/generate", {"prompt": "fox", "n": 2})
-            self.assertEqual(self.wait_job(json.loads(raw)["id"])["status"], "done")
-        rows = spend.read_ledger()
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["images"], 2)
-        self.assertEqual(rows[0]["cost"], 0.5)
-
-
 class ModelCacheTest(unittest.TestCase):
     def refresh(self, path, cache):
         return catalog._refresh_model_list(
@@ -412,10 +281,9 @@ class StartupTest(unittest.TestCase):
             with mock.patch("sys.stdout", out):
                 app.warn_missing_dependencies()
         self.assertIn("PIL", out.getvalue())
-        self.assertIn("numpy", out.getvalue())
 
     def test_launchers_start(self):
-        for name in ("seedream.py", "seedream-web.py"):
+        for name in ("seedream-web.py",):
             result = subprocess.run(
                 [sys.executable, os.path.join(ROOT, name), "--help"],
                 capture_output=True,
@@ -426,31 +294,3 @@ class StartupTest(unittest.TestCase):
             self.assertIn("usage:", result.stdout)
 
 
-class CliTest(unittest.TestCase):
-    def run_cli(self, *args):
-        result = ([("/tmp/a.png", "image/png")], {"cost": "0.5"})
-        out = io.StringIO()
-        with mock.patch.object(cli, "generate", return_value=result) as generate:
-            with mock.patch("sys.stdout", out):
-                cli.main(["--api-key", "sk-test", *args])
-        return generate, out.getvalue()
-
-    def test_model_option_reaches_the_request(self):
-        generate, _ = self.run_cli("--model", "openai/gpt-image-2", "a fox")
-        self.assertEqual(generate.call_args.kwargs["model"], "openai/gpt-image-2")
-
-    def test_cost_sent_as_a_string_is_printed(self):
-        _, output = self.run_cli("a fox")
-        self.assertIn("cost: $0.5000", output)
-
-    def test_bad_arguments_are_reported_before_the_missing_key(self):
-        err = io.StringIO()
-        with mock.patch.object(core, "resolve_api_key", return_value=""):
-            with mock.patch.object(cli, "resolve_api_key", return_value=""):
-                with mock.patch("sys.stderr", err), self.assertRaises(SystemExit):
-                    cli.main(["--count", "99", "a fox"])
-        self.assertIn("--count", err.getvalue())
-
-
-if __name__ == "__main__":
-    unittest.main()

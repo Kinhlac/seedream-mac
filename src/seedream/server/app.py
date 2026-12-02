@@ -58,10 +58,7 @@ def ensure_frontend_built():
 
 def warn_missing_dependencies():
     """These imports are optional at runtime, so without this they fail silently."""
-    for module, feature in (
-        ("PIL", "thumbnails, reference optimization and tone matching"),
-        ("numpy", "tone matching of 4K upscales"),
-    ):
+    for module, feature in (("PIL", "thumbnails and reference optimization"),):
         if importlib.util.find_spec(module) is None:
             print(f"warning: {module} is not installed, so {feature} will not work")
             print("         run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt")
@@ -91,6 +88,10 @@ def main(argv=None):
         print("warning: no API key configured; add one in the web UI settings")
     jobs.resume_video_jobs()
 
+    if os.name == "nt":
+        # On Windows SO_REUSEADDR lets a second copy bind the same port without
+        # an error, so two servers would silently share (and race on) the data.
+        ThreadingHTTPServer.allow_reuse_address = False
     try:
         server = ThreadingHTTPServer((args.host, args.port), Handler)
     except OSError as error:

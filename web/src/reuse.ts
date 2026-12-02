@@ -1,7 +1,6 @@
 import { applyMode, applyModel, saveConfig } from "./controls.js";
 import { closeDetail } from "./detail.js";
 import { el, setStatus } from "./dom.js";
-import { isVideoEntry } from "./gallery.js";
 import { renderRefs } from "./refs.js";
 import { state } from "./state.js";
 
@@ -9,11 +8,6 @@ import { state } from "./state.js";
 export function reuseEntry(id: number): void {
   const entry = state.entries.find((item) => item.id === id);
   if (!entry || !state.config) return;
-  if (entry.upscale) {
-    setStatus("Upscales use a fixed prompt; reuse the source image instead");
-    return;
-  }
-  const video = isVideoEntry(entry);
   const refs = entry.refs || [];
   const reusable = refs.filter(
     (ref) => ref.url.startsWith("/api/refs/") || /^https?:\/\//.test(ref.url),
@@ -23,31 +17,22 @@ export function reuseEntry(id: number): void {
   el<HTMLInputElement>("seed").value = entry.seed ? String(entry.seed) : "";
 
   const cfg = state.config;
-  if (video) {
-    state.config = {
-      ...cfg,
-      video_aspect_ratio: entry.aspect_ratio || cfg.video_aspect_ratio,
-      video_resolution: entry.resolution || cfg.video_resolution,
-      video_duration: entry.duration || cfg.video_duration,
-      video_audio: !!entry.audio,
-    };
-    el<HTMLInputElement>("video-audio").checked = !!entry.audio;
-  } else {
-    state.config = {
-      ...cfg,
-      aspect_ratio: entry.aspect_ratio || cfg.aspect_ratio,
-      resolution: entry.resolution || cfg.resolution,
-    };
-  }
+  state.config = {
+    ...cfg,
+    video_aspect_ratio: entry.aspect_ratio || cfg.video_aspect_ratio,
+    video_resolution: entry.resolution || cfg.video_resolution,
+    video_duration: entry.duration || cfg.video_duration,
+    video_audio: !!entry.audio,
+  };
+  el<HTMLInputElement>("video-audio").checked = !!entry.audio;
 
   closeDetail();
-  const models = video ? state.config.video_models : state.config.models;
-  const known = !!entry.model && models.some((model) => model.id === entry.model);
-  state.mode = video ? "video" : "image";
+  const known =
+    !!entry.model && state.config.video_models.some((model) => model.id === entry.model);
   if (known && entry.model) {
     applyModel(entry.model);
   } else {
-    applyMode(state.mode, { save: false });
+    applyMode({ save: false });
   }
   renderRefs();
   saveConfig();

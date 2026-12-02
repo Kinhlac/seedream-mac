@@ -1,14 +1,14 @@
-import { applyMode, buildModelMenu, buildThemeMenu, loadConfig, openSettings, saveConfig, updateKeyHint } from "./controls.js";
+import { buildModelMenu, buildThemeMenu, loadConfig, openSettings, saveConfig, updateKeyHint } from "./controls.js";
 import { closeDetail } from "./detail.js";
 import { closeDialog, el, openDialog, setStatus } from "./dom.js";
-import { clearGallery, copyImage, deleteEntry, deleteSelected, download, loadHistory, removeFailed, renderGallery, renderToolbar, toggleFavorite } from "./gallery.js";
+import { clearGallery, deleteEntry, deleteSelected, download, loadHistory, removeFailed, renderGallery, renderToolbar, toggleFavorite } from "./gallery.js";
 import type { IconName } from "./icons.js";
 import { icon } from "./icons.js";
-import { generate, openUpscalePicker, resumeRunningJobs, upscaleFile, upscaleImage } from "./jobs.js";
+import { generate, resumeRunningJobs } from "./jobs.js";
 import { buildPromptsMenu, loadPresets } from "./prompts.js";
 import { addFiles, copyRefImage, pasteFromClipboard, renderRefs } from "./refs.js";
 import { reuseEntry } from "./reuse.js";
-import { loadStats, showSpend, updateEstimate } from "./spend.js";
+import { loadStats, showSpend } from "./spend.js";
 import { state } from "./state.js";
 
 export function buildMenu(): void {
@@ -17,7 +17,6 @@ export function buildMenu(): void {
   menu.hidden = true;
   const items: Array<[string, () => void]> = [
     ["Settings…", openSettings],
-    ["Upscale image…", openUpscalePicker],
     ["Clear gallery", () => void clearGallery()],
     ["Copy output folder path", copyOutDir],
     ["View logs…", showLogs],
@@ -63,10 +62,6 @@ export async function copyOutDir(): Promise<void> {
 }
 
 export function wireEvents(): void {
-  document.querySelectorAll<HTMLButtonElement>(".mode-btn").forEach((btn) => {
-    btn.addEventListener("click", () => applyMode(btn.dataset.mode || "image"));
-  });
-
   el<HTMLInputElement>("video-audio").addEventListener("change", (event) => {
     if (state.config) {
       state.config = {
@@ -95,12 +90,6 @@ export function wireEvents(): void {
   el<HTMLInputElement>("ref-file-input").addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
     if (input.files) void addFiles(input.files);
-    input.value = "";
-  });
-  el<HTMLInputElement>("upscale-file-input").addEventListener("change", (event) => {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (file) void upscaleFile(file);
     input.value = "";
   });
   el<HTMLButtonElement>("btn-clear-refs").addEventListener("click", () => {
@@ -165,7 +154,6 @@ export function wireEvents(): void {
   el<HTMLButtonElement>("spend-close").addEventListener("click", () =>
     closeDialog(el<HTMLDialogElement>("spend-dialog")),
   );
-  el<HTMLInputElement>("count").addEventListener("input", updateEstimate);
 
   el<HTMLButtonElement>("btn-history").addEventListener("click", showLogs);
   el<HTMLButtonElement>("btn-share").addEventListener("click", () => void copyOutDir());
@@ -194,12 +182,6 @@ export function wireEvents(): void {
   el<HTMLButtonElement>("d-download").addEventListener("click", () => {
     if (state.detailId !== null) download(state.detailId);
   });
-  el<HTMLButtonElement>("d-copy").addEventListener("click", () => {
-    if (state.detailId !== null) void copyImage(state.detailId);
-  });
-  el<HTMLButtonElement>("d-upscale").addEventListener("click", () => {
-    if (state.detailId !== null) void upscaleImage(state.detailId);
-  });
   el<HTMLButtonElement>("d-fav").addEventListener("click", () => {
     if (state.detailId !== null) void toggleFavorite(state.detailId);
   });
@@ -224,7 +206,6 @@ export function wireEvents(): void {
     state.config = {
       ...state.config!,
       out_dir: el<HTMLInputElement>("set-out-dir").value.trim(),
-      upscale_tone_match: el<HTMLInputElement>("set-tone-match").checked,
       api_key_set: state.config?.api_key_set || !!key,
     };
     saveConfig(key ? { api_key: key } : {});
@@ -265,9 +246,7 @@ export function setHeaderIcons(): void {
     ["btn-menu", "menu"],
     ["d-fav", "star"],
     ["d-reuse", "reuse"],
-    ["d-copy", "copy"],
     ["d-download", "download"],
-    ["d-upscale", "upscale"],
     ["d-delete", "trash"],
     ["d-close", "close"],
     ["generate-icon", "sparkle"],

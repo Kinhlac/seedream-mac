@@ -1,4 +1,4 @@
-import { modelLabel, videoModelLabel } from "./controls.js";
+import { videoModelLabel } from "./controls.js";
 import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { entryLabel, isVideoEntry } from "./gallery.js";
@@ -12,9 +12,7 @@ export function showDetail(id: number): void {
   const panel = el<HTMLElement>("detail");
   panel.hidden = false;
   el<HTMLSpanElement>("d-title").textContent = entryLabel(entry);
-  el<HTMLButtonElement>("d-upscale").hidden =
-    isVideoEntry(entry) || !!entry.upscale;
-  el<HTMLButtonElement>("d-reuse").hidden = !!entry.upscale;
+  el<HTMLButtonElement>("d-reuse").hidden = false;
   const fav = el<HTMLButtonElement>("d-fav");
   fav.hidden = false;
   fav.innerHTML = icon(entry.favorite ? "starFilled" : "star");
@@ -33,21 +31,8 @@ export function showDetail(id: number): void {
   if (entry.output_size) {
     parts.push(`${entry.output_size[0]}×${entry.output_size[1]}`);
   }
-  if (entry.upscaled_from) parts.push(`from #${entry.upscaled_from}`);
-  if (entry.tone_match) {
-    parts.push(
-      (entry.upscale_prompt_version || 0) >= 3
-        ? "tone/detail matched"
-        : "tone matched",
-    );
-  }
-  if (entry.upscale_prompt_version) {
-    parts.push(`upscale v${entry.upscale_prompt_version}`);
-  }
-  if (entry.model) {
-    parts.push(isVideoEntry(entry) ? videoModelLabel(entry.model) : modelLabel(entry.model));
-  }
-  if (isVideoEntry(entry) && entry.audio) parts.push("audio");
+  if (entry.model) parts.push(videoModelLabel(entry.model));
+  if (entry.audio) parts.push("audio");
   for (const text of parts) {
     const chip = document.createElement("span");
     chip.className = "chip";
@@ -92,12 +77,8 @@ export function showDetail(id: number): void {
       thumb.loading = "lazy";
       thumb.decoding = "async";
       const caption = document.createElement("span");
-      if (isVideoEntry(entry)) {
-        caption.textContent =
-          index === 0 ? "FIRST FRAME" : index === 1 ? "LAST FRAME" : `REF-${index}`;
-      } else {
-        caption.textContent = index === 0 ? "SOURCE" : `REF-${index}`;
-      }
+      caption.textContent =
+        index === 0 ? "FIRST FRAME" : index === 1 ? "LAST FRAME" : `REF-${index}`;
       holder.append(thumb, caption);
       refs.appendChild(holder);
     });
@@ -113,7 +94,6 @@ export function showFailedDetail(failed: FailedCard): void {
   panel.hidden = false;
   el<HTMLDivElement>("d-chips").innerHTML = "";
   el<HTMLDivElement>("d-image-wrap").hidden = true;
-  el<HTMLButtonElement>("d-upscale").hidden = true;
   el<HTMLButtonElement>("d-reuse").hidden = true;
   el<HTMLButtonElement>("d-fav").hidden = true;
   const video = el<HTMLVideoElement>("d-video");
