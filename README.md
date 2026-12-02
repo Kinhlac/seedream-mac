@@ -4,22 +4,27 @@ Generate videos through [OpenRouter](https://openrouter.ai) from a local web
 UI. The default model is Seedance 2.0 Fast. Images can be added as the first
 frame, the last frame or style references. Requests are billed by OpenRouter.
 
-## Windows: quick start
+## Windows: quick start (no Python or terminal needed)
 
-1. Unzip the folder anywhere you like, for example `Documents\seedream`.
-2. Double-click **Start Seedream.bat**.
-   - The first run installs Python 3.12 if needed (it asks first), sets up
-     everything and puts a **Seedream** shortcut on your desktop.
-   - After that, start it with the desktop shortcut.
-3. The app opens in your browser at http://127.0.0.1:8754/. Open
-   **Settings** and paste your own OpenRouter API key.
-4. Keep the black window open while you use seedream. Close it to stop.
+1. Right-click the seedream zip file and choose **Extract All...**, then open
+   the extracted folder.
+2. Double-click **Start Seedream**.
+   - The first time, a seedream window shows a progress bar while it sets
+     everything up. This takes a few minutes and needs an internet connection.
+     It downloads a private copy of Python into the `runtime` folder, so
+     nothing is installed on the rest of the PC and no admin rights are needed.
+   - It adds a **seedream** shortcut to the Desktop and the Start menu. Use
+     that from then on.
+3. seedream opens in your web browser. Click the menu (top right) →
+   **Settings** and paste your OpenRouter API key.
+4. The small seedream window stays open while seedream runs. You can minimize
+   it. Close it or click **Stop seedream** when you are done.
 
-Your key, history and settings are kept in `%USERPROFILE%\.config\seedream-web\`
-and never go inside this folder, so you can share the folder safely. Videos are
-saved to the `Production` folder inside it.
+If Windows shows "Windows protected your PC", click **More info** → **Run anyway**.
+If something goes wrong, the window says so; the `logs` folder holds the details.
 
-If Windows SmartScreen warns about the .bat file, choose *More info → Run anyway*.
+Your key, history and settings are kept in `%USERPROFILE%\.config\seedream-web\`,
+not in this folder. Videos are saved to the `Production` folder inside it.
 
 ## Setup
 

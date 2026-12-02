@@ -17,3 +17,8 @@ jobs.json
 spend.jsonl
 presets.json
 *.corrupt-*
+
+# Created by the Windows launcher
+runtime/
+runtime.partial/
+logs/
