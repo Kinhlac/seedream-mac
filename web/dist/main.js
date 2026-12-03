@@ -6,6 +6,7 @@ import { icon } from "./icons.js";
 import { generate, resumeRunningJobs } from "./jobs.js";
 import { buildPromptsMenu, loadPresets } from "./prompts.js";
 import { addFiles, copyRefImage, pasteFromClipboard, renderRefs } from "./refs.js";
+import { initResizing } from "./resize.js";
 import { reuseEntry } from "./reuse.js";
 import { loadStats, showSpend } from "./spend.js";
 import { state } from "./state.js";
@@ -240,6 +241,7 @@ export function setHeaderIcons() {
 export async function init() {
     setHeaderIcons();
     wireEvents();
+    initResizing();
     buildMenu();
     buildThemeMenu();
     buildModelMenu();

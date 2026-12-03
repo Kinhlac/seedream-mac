@@ -268,9 +268,56 @@ button {
 /* ---------- layout ---------- */
 
 .layout {
+  --sidebar-w: 340px;
+  position: relative;
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: var(--sidebar-w) 1fr;
   height: calc(100vh - 51px);
+}
+
+/* Drag handle on the border between the side panel and the gallery. */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-w) - 4px);
+  width: 8px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after,
+.sidebar-resizer.dragging::after {
+  background: var(--accent);
+}
+
+.sidebar-resizer:focus-visible {
+  outline: none;
+}
+
+body.resizing-x,
+body.resizing-x * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+body.resizing-y,
+body.resizing-y * {
+  cursor: row-resize !important;
+  user-select: none;
 }
 
 .sidebar {
@@ -320,9 +367,54 @@ button {
   border-color: var(--selection-ring);
 }
 
+.prompt-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
 .prompt-input {
-  min-height: 120px;
+  min-height: 80px;
+  height: 120px;
   resize: vertical;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* Full-width bar under the prompt box: much easier to grab than the corner. */
+.prompt-grip {
+  height: 14px;
+  margin-top: -1px;
+  border: 1px solid var(--border);
+  border-top-style: dashed;
+  border-radius: 0 0 var(--radius-s) var(--radius-s);
+  background: var(--surface);
+  cursor: row-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.prompt-grip::before {
+  content: "";
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: 0.5;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.prompt-grip:hover::before,
+.prompt-grip:focus-visible::before,
+.prompt-grip.dragging::before {
+  opacity: 1;
+  background: var(--accent);
+}
+
+.prompt-grip:focus-visible {
+  outline: none;
+  border-color: var(--selection-ring);
 }
 
 ::placeholder {
@@ -1220,6 +1312,10 @@ button {
   .layout {
     grid-template-columns: 1fr;
     height: auto;
+  }
+
+  .sidebar-resizer {
+    display: none;
   }
 
   body {

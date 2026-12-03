@@ -29,7 +29,12 @@
         <label class="section-label" for="prompt">Prompt</label>
         <button class="link-btn" id="btn-prompts" type="button" aria-haspopup="menu">Saved &amp; recent</button>
       </div>
-      <textarea id="prompt" class="prompt-input"></textarea>
+      <div class="prompt-wrap">
+        <textarea id="prompt" class="prompt-input"></textarea>
+        <div class="prompt-grip" id="prompt-grip" role="separator" aria-orientation="horizontal"
+             aria-label="Resize prompt box" tabindex="0"
+             title="Drag to make the prompt box taller or shorter. Double-click to reset."></div>
+      </div>
 
       <label class="section-label" id="ref-label">Frames / references</label>
       <div id="refbox" class="refbox" tabindex="0">
@@ -85,6 +90,10 @@
         <span>Generate</span>
       </button>
     </aside>
+
+    <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical"
+         aria-label="Resize side panel" tabindex="0"
+         title="Drag to make the side panel wider or narrower. Double-click to reset."></div>
 
     <section class="gallery-area">
       <div class="filter-bar">
