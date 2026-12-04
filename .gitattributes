@@ -1,3 +1,6 @@
-*.bat text eol=crlf
-*.ps1 text eol=crlf
+# The Mac scripts must keep Unix line endings: bash fails on CRLF.
+*.command text eol=lf
+*.sh text eol=lf
+*.applescript text eol=lf
 *.py text eol=lf
+*.icns binary
